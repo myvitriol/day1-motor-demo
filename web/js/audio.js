@@ -1,0 +1,89 @@
+"use strict";
+/* audio — 페이지에서 나는 소리.
+   재생은 <audio> 로 하고 play() 는 클릭 핸들러 안에서 바로 부른다. click 데모가 맥에서 겪은 실패 셋:
+   ① Promise 콜백 안에서 시작하면 사용자 제스처가 사라진다 ② 제스처 없이 만든 AudioContext 는 멈춘 채 시작한다
+   ③ 재생을 그림용 decode 결과에 묶으면 decode 실패 때 소리도 안 난다. 그래서 재생과 그림은 서로 독립이다.
+   A/B 듣기는 서버가 A 1.5 s → B 1.5 s × 2 를 파일 하나로 만들어 준다 — 두 번째 play() 에 기대지 않는다. */
+const AEL=new Audio(); AEL.preload="auto";
+let AEL_BTN=null, AEL_URL=null, AEL_STALE=false;
+function paintPlaying(on){ if(AEL_BTN) AEL_BTN.classList.toggle("playing",!!on); }
+AEL.addEventListener("playing",()=>paintPlaying(true));
+AEL.addEventListener("ended",()=>paintPlaying(false));
+AEL.addEventListener("pause",()=>paintPlaying(false));
+AEL.addEventListener("error",()=>{ paintPlaying(false); if(AEL_URL) toast(L("playFail")); });
+const isPlaying=url=>!!url&&AEL_URL===url&&!AEL.paused&&!AEL.ended;
+/* 결과 청취(A/B · 섞은 소리 · 녹음 듣기)를 멈춘다 — 입력을 바꾸거나 새 녹음이 시작되거나 결과가 내려갈 때.
+   이전 모터의 소리가 계속 나면 마이크 녹음에 섞이고, 멈출 버튼도 화면에서 사라진다(r86 F18). */
+function stopResultAudio(){ try{ if(!AEL.paused) AEL.pause(); }catch(_){} paintPlaying(false); }
+/* 서버가 다시 떴으면(hello) 같은 주소(/rec/R0003/ab.wav …)가 다른 녹음일 수 있다 — 다음 재생 때 새로 받는다(r86 F8) */
+function staleResultAudio(){ AEL_STALE=true; }
+/* 다시 그린 버튼에 재생 상태를 옮긴다(innerHTML 로 새로 만든 버튼이면 옛 버튼은 문서에서 빠졌다) */
+function bindPlayBtn(btn,url){ if(btn&&url&&AEL_URL===url){ AEL_BTN=btn; btn.classList.toggle("playing",isPlaying(url)); } }
+function playUrl(url,btn){
+  if(!url){ toast(L("noSound")); return; }
+  tap(btn);
+  if(isPlaying(url)&&AEL_BTN===btn){ AEL.pause(); return; }        /* 같은 버튼을 다시 누르면 멈춘다 */
+  try{
+    if(AEL_BTN&&AEL_BTN!==btn) AEL_BTN.classList.remove("playing");
+    AEL_BTN=btn;
+    AEL.pause();
+    if(AEL_URL!==url||AEL_STALE){ AEL.src=url; AEL_URL=url; AEL_STALE=false; }
+    try{ AEL.currentTime=0; }catch(_){}
+    const pr=AEL.play();                                          /* 제스처 안에서 바로 — 기다리지 않는다 */
+    paintPlaying(true);
+    if(pr&&pr.catch) pr.catch(err=>{ paintPlaying(false); console.warn("[audio] play rejected",err&&err.name);
+      toast(err&&err.name==="NotAllowedError"?L("blocked"):L("playFail")); });
+  }catch(e){ paintPlaying(false); toast(L("playFail")); }
+}
+
+/* 예시 파일 · 외부 녹음의 소리 — 서버는 파일을 실제 경로로 흘려 판정만 하고, 소리는 이 페이지가 같은 파일로 낸다(click 의 DEX).
+   서버 읽기 위치(status.src_pos)에 맞추되, 평소에는 손대지 않는다: 매번 자리를 맞추면 그게 곧 끊김이었다(click).
+   화면은 받은 프레임보다 약 0.3 s 뒤를 그리므로 소리도 그만큼 뒤를 튼다 — 들리는 소리와 화면 오른쪽 끝이 맞는다. */
+const MON=new Audio(); MON.preload="auto";
+const MON_LAG_S=0.3, MON_FIX_S=1.5;
+let MON_URL=null, MON_ON=false;
+const srcUrl=src=>`/src/${encodeURIComponent(src.kind)}/${encodeURIComponent(src.id)}.wav`;
+/* 소리 위치 옮기기 — 옮길 수 있을 때만. 서버가 범위 요청(Range)을 받지 않으면 브라우저는 seekable 을 [0,0] 으로 두고,
+   그때 currentTime 을 바꾸면 처음(0)으로 돌아가 버린다(Chrome 실측). 그러면 정지 뒤 재개한 파일 소리가 처음부터 나고,
+   syncMonitor 가 0.1 s 마다 다시 옮기려다 소리가 처음에 묶인다. 옮길 수 없으면 지금 자리에서 그대로 잇는다.
+   아직 메타데이터 전(readyState 0)이면 시작 위치로 맡겨 둔다(옮길 수 있는 서버면 그 자리에서 시작한다). */
+function seekMon(t){
+  try{
+    if(MON.readyState>=1){ const s=MON.seekable; let ok=false;
+      for(let i=0;i<s.length;i++) if(t>=s.start(i)-0.05&&t<=s.end(i)+0.05){ ok=true; break; }
+      if(!ok) return false; }
+    MON.currentTime=t; return true;
+  }catch(_){ return false; }
+}
+function startMonitor(src){                 /* '다시 재생'(제스처) 안에서 불린다 — 처음부터 */
+  if(!src||S.fixture) return;
+  const url=src.url||srcUrl(src);
+  try{
+    if(MON_URL!==url){ MON.src=url; MON_URL=url; }
+    try{ MON.currentTime=0; }catch(_){}
+    const pr=MON.play(); MON_ON=true;
+    if(pr&&pr.catch) pr.catch(()=>{ MON_ON=false; toast(L("blocked")); });
+  }catch(_){ MON_ON=false; }
+}
+function stopMonitor(){ MON_ON=false; try{ MON.pause(); }catch(_){} }
+/* pill 재개(제스처) — 지금 소스가 파일이고 아직 남아 있으면 서버 위치에서 소리를 시작한다.
+   서버는 파일 소스를 닫힌 채로 만들고 재생을 누를 때 연다 — 소리도 같은 클릭에서 시작해야 맞물린다. */
+function resumeMonitor(){
+  if(S.fixture||!S.device||S.device.kind!=="file") return;
+  if(S.device.ended||(S.st&&S.st.src_ended)) return;
+  const src=devSrc(S.device)||S.curSrc; if(!src) return;
+  const url=src.url||srcUrl(src);
+  try{
+    if(MON_URL!==url){ MON.src=url; MON_URL=url; }
+    const pos=S.st&&fin(S.st.src_pos)?+S.st.src_pos:(fin(S.device.pos_s)?+S.device.pos_s:0);
+    seekMon(Math.max(0,pos-MON_LAG_S));
+    const pr=MON.play(); MON_ON=true;
+    if(pr&&pr.catch) pr.catch(()=>{ MON_ON=false; toast(L("blocked")); });
+  }catch(_){ MON_ON=false; }
+}
+function syncMonitor(st){
+  if(!MON_ON||!MON_URL||!st||st.src_pos==null) return;
+  if(MON.paused) return;
+  const tg=Math.max(0,+st.src_pos-MON_LAG_S);
+  try{ if(Math.abs(MON.currentTime-tg)>MON_FIX_S) seekMon(tg); }catch(_){}
+}

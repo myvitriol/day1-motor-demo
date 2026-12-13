@@ -1,0 +1,8 @@
+# day1-motor-demo runtime dependencies - this is all of it (no torch, no model weights:
+# the engine is numpy/scipy signal processing inside this repo).
+numpy
+scipy
+fastapi
+uvicorn[standard]       # [standard] brings websockets - without it the page cannot connect
+soundfile>=0.12         # WAV/FLAC read/write; 0.12+ wheels bundle libsndfile (no system package)
+sounddevice             # microphone capture (PortAudio). File sources work without it. Linux: libportaudio2

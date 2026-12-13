@@ -1,0 +1,37 @@
+# 실행 상태 — setup.sh · run.py 가 만든다(로컬 절대 경로가 들어 있다)
+.venv/
+.ready
+.setup.log
+.lock/
+.run.lock
+__pycache__/
+*.pyc
+
+# 합성 예시 — setup 이 tools/make_examples.py 로 만든다. git 에는 오디오를 두지 않는다.
+web/assets/examples/
+.selftest_examples/
+
+# 녹음은 repo 안에 저장하지 않는다(--save-dir · --library 는 repo 밖). 아래는 혹시 생겨도
+# 커밋되지 않게 막는 마지막 그물이다 — 이 repo 에는 커밋할 오디오가 하나도 없다.
+sessions/
+sim/
+*.wav
+*.WAV
+*.flac
+*.FLAC
+*.mp3
+*.ogg
+*.opus
+*.m4a
+*.aif
+*.aiff
+*.caf
+*.wma
+
+# 기타
+.DS_Store
+.env
+.env.*
+
+# 화면 개발용 fixture — python tests/web_fixtures/make_fixtures.py 로 다시 만든다(약 7 s, 2.5 MB)
+tests/web_fixtures/*.json
