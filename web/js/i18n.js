@@ -33,6 +33,8 @@ const STR={ko:{
   preset_s1n:"정상만", preset_s1f:"불량만", preset_s2:"정상 + 불량", preset_clear:"비우기", sessReset:"오늘 기록 비우기",
   cfClear:"셋업을 모두 비운다. 계속할까?", cfPreset:"지금 셋업을 예시 세트로 바꾼다. 계속할까?", cfSession:"오늘 녹음 기록과 셋업을 모두 지운다. 계속할까?",
   roleN:"정상", roleF:"불량", roleNoise:"방 소음", stored:"보관품",
+  /* 예시 파일 종류(examples.json kind) — 입력 메뉴 · 머리의 이름 'fault_tick · 불량 · 탁탁 · 보관품' */
+  kind_tick:"탁탁", kind_tone:"튀는 음", kind_hiss:"고음 쏠림", kind_stored:"보관품", kind_faint:"약한 변화",
   /* 오류 코드 → 문장 */
   errGeneric:c=>`문제가 생겼다 (${c})`, err_bad_cmd:"알 수 없는 명령이다", err_busy:"지금은 할 수 없다 — 녹음이나 분석이 끝난 뒤에",
   err_no_source:"입력이 없다 — 왼쪽 위에서 입력을 고르세요", err_capture_timeout:"녹음이 멈췄다 — 입력을 확인하세요",
@@ -241,6 +243,7 @@ en:{
   preset_s1n:"Normals only", preset_s1f:"Faults only", preset_s2:"Normals + faults", preset_clear:"Clear", sessReset:"Clear today's records",
   cfClear:"Clear the whole setup?", cfPreset:"Replace the current setup with the example set?", cfSession:"Delete today's recordings and the setup?",
   roleN:"normal", roleF:"fault", roleNoise:"room noise", stored:"stored",
+  kind_tick:"clatter", kind_tone:"tonal peak", kind_hiss:"treble tilt", kind_stored:"stored", kind_faint:"faint change",
   errGeneric:c=>`Something went wrong (${c})`, err_bad_cmd:"Unknown command", err_busy:"Not now — wait until recording or analysis ends",
   err_no_source:"No input — pick one at the top left", err_capture_timeout:"Recording stalled — check the input",
   err_not_found:"Recording not found", err_sr:"The microphone is not at 48 kHz", err_device:"Could not switch the input",

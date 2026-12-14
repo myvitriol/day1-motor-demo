@@ -68,10 +68,11 @@ function renderWaveCard(st){
   $("waveLeft").innerHTML=`<b>${esc(L("noiseK"))}</b><span>${esc(known?L("noiseAtSetup"):L("noiseNotYet"))}</span>`;
   const val=lv?S.overNoiseDb:(r&&r.level?r.level.over_noise_db:null);
   if(!known) $("waveRight").innerHTML=`<div class="lockmsg">${ICON.lock}<span>${esc(L("noiseLock"))}</span></div>`;
+  /* 글자 묶음(.ro)은 흐름 안에 둔다 — 칸 높이가 화면에 따라 줄어도 글자보다 작아지지 않는다. 화살표는 그 왼쪽에 겹쳐 그린다. */
   else $("waveRight").innerHTML=
-    `<svg class="arrow" width="14" height="128" viewBox="0 0 14 128" aria-hidden="true"><line x1="7" y1="16" x2="7" y2="49" stroke="#00796b" stroke-width="2"/>`+
-    `<path d="M7,10l-5,8h10z" fill="#00796b"/><path d="M7,55l-5,-8h10z" fill="#00796b"/></svg>`+
-    `<div class="ro" style="top:6px"><span>${esc(L("overA"))}</span><b id="overVal">${fin(val)?esc(nf(val,0))+" dB":"–"}</b><span>${esc(L("overB"))}</span></div>`;
+    `<div class="rd"><svg class="arrow" width="14" height="52" viewBox="0 0 14 52" aria-hidden="true"><line x1="7" y1="9" x2="7" y2="43" stroke="#00796b" stroke-width="2"/>`+
+    `<path d="M7,3l-5,8h10z" fill="#00796b"/><path d="M7,49l-5,-8h10z" fill="#00796b"/></svg>`+
+    `<div class="ro"><span>${esc(L("overA"))}</span><b id="overVal">${fin(val)?esc(nf(val,0))+" dB":"–"}</b><span>${esc(L("overB"))}</span></div></div>`;
   let cap;
   if(lv) cap=L("capLive")(nf(recDur(),0));
   else if(r) cap=known?L("capWave")(isRefState(st)?L("whoIns"):L("whoRec")):L("capWaveNoNoise");
@@ -83,8 +84,17 @@ function renderWaveCard(st){
 /* ── 소리 5축 ──────────────────────────────────────────────────
    막대 = (값 − 정상 가운데) / 퍼짐. 띠 = 정상들의 min–max, 점선 = 띠 끝 + 여유, 점 = 기준 녹음 하나하나.
    '점선 밖' 은 12초 녹음 요약에만 붙인다(실시간 1초 값에는 없음). 판정에는 쓰지 않는다 — 판정은 지도 하나. */
-const yz=z=>8+(5-Math.max(-3,Math.min(5,z)))*18;
-function barBox(z){ const y0=yz(0), yv=yz(z); if(z>=0){ const h=Math.max(y0-yv,4); return [y0-h,h]; } return [y0,Math.max(yv-y0,4)]; }
+/* 막대 그림은 칸의 실제 크기(px, W×H)로 그린다 — 칸은 화면 크기에 따라 바뀐다(한 화면 배치). 점 · 선 굵기는 px 그대로라
+   칸이 납작해지거나 넓어져도 점이 찌그러지지 않고, 그림이 칸을 채운다. z −3…+5 → 위아래 8px 여백 안.
+   칸을 아직 못 쟀으면(숨은 화면 · 첫 그림) 120×100 으로 그리고, 칸 크기가 바뀌면 다시 그린다(watchAxes). */
+function axGeom(W,H){
+  W=Math.max(48,Math.round(W)||120); H=Math.max(40,Math.round(H)||100);
+  const T=8, U=H-16, bx=Math.round(W*0.05);
+  const barW=Math.max(14,Math.min(28,W*0.2)), cmpW=Math.max(12,Math.min(26,W*0.18));
+  return {W,H,bx,bw:W-2*bx,yz:z=>T+(5-Math.max(-3,Math.min(5,z)))*U/8,
+          barW,barX:W*0.517-barW/2,cmpW,cmpX:W*0.808-cmpW/2,dot0:W*0.117,dotSpan:W*0.25,dotMax:W*0.043};
+}
+function barBox(g,z){ const y0=g.yz(0), yv=g.yz(z); if(z>=0){ const h=Math.max(y0-yv,4); return [y0-h,h]; } return [y0,Math.max(yv-y0,4)]; }
 function axDec(key,a){ if(key==="wobble") return 2; if(key==="loud"&&a&&a.aux&&a.aux.mode==="dbfs") return 0; return 1; }
 function axUnit(key,a){ return (a&&a.unit)||((key==="wobble"||key==="perc")?"%":"dB"); }
 function axNum(key,v,a){ if(!fin(v)) return "–"; const d=axDec(key,a); return (key==="loud"&&!(a&&a.aux&&a.aux.mode==="dbfs"))?sg(v,d):nf(v,d); }
@@ -95,42 +105,42 @@ function axSub(key,a,st,n){
   return L("axSub_"+key);
 }
 function hasBand(a){ return !!(a&&fin(a.center)&&fin(a.spread)&&a.spread>0&&Array.isArray(a.band)&&fin(a.band[0])&&fin(a.band[1])); }
-function axBarSvg(k,a,zbar,o){
-  const key=AXES[k], c=+a.center, s=+a.spread, Z=x=>(x-c)/s;
-  let h=`<svg viewBox="0 0 120 160" role="img" aria-label="${esc(L("axName_"+key))}">`;
+function axBarSvg(k,a,zbar,o,g){
+  const key=AXES[k], c=+a.center, s=+a.spread, Z=x=>(x-c)/s, f=v=>(+v).toFixed(1), x1=g.bx+g.bw;
+  let h=`<svg viewBox="0 0 ${g.W} ${g.H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(L("axName_"+key))}">`;
   if(Array.isArray(a.band)&&fin(a.band[0])&&fin(a.band[1])){
-    const lo=Z(+a.band[0]), hi=Z(+a.band[1]), yt=yz(hi)-3.4, yb=yz(lo)+3.4;
-    h+=`<rect x="6" y="${yt.toFixed(1)}" width="108" height="${Math.max(2,yb-yt).toFixed(1)}" rx="6" fill="${o.bandFill}"/>`;
-  }else h+=`<rect x="6" y="8" width="108" height="144" rx="6" fill="#f7f6f7"/>`;
-  if(o.margins&&Array.isArray(a.edge)) for(const e of a.edge) if(fin(e)){ const y=yz(Z(+e)).toFixed(1);
-    h+=`<line x1="6" y1="${y}" x2="114" y2="${y}" stroke="#9e9b9d" stroke-width="1.3" stroke-dasharray="4 4"/>`; }
-  h+=`<line x1="6" y1="${yz(0)}" x2="114" y2="${yz(0)}" stroke="#7d7a7c" stroke-width="1.3"/>`;
+    const lo=Z(+a.band[0]), hi=Z(+a.band[1]), yt=g.yz(hi)-3.4, yb=g.yz(lo)+3.4;
+    h+=`<rect x="${g.bx}" y="${f(yt)}" width="${g.bw}" height="${f(Math.max(2,yb-yt))}" rx="6" fill="${o.bandFill}"/>`;
+  }else h+=`<rect x="${g.bx}" y="6" width="${g.bw}" height="${g.H-12}" rx="6" fill="#f7f6f7"/>`;
+  if(o.margins&&Array.isArray(a.edge)) for(const e of a.edge) if(fin(e)){ const y=f(g.yz(Z(+e)));
+    h+=`<line x1="${g.bx}" y1="${y}" x2="${x1}" y2="${y}" stroke="#9e9b9d" stroke-width="1.3" stroke-dasharray="4 4"/>`; }
+  h+=`<line x1="${g.bx}" y1="${f(g.yz(0))}" x2="${x1}" y2="${f(g.yz(0))}" stroke="#7d7a7c" stroke-width="1.3"/>`;
   const ref=Array.isArray(a.ref)?a.ref.filter(fin):[];
-  const sp=ref.length>1?Math.min(5.2,30/(ref.length-1)):5.2;
+  const sp=ref.length>1?Math.min(g.dotMax,g.dotSpan/(ref.length-1)):g.dotMax;
   const st=Array.isArray(a.ref_stored)?a.ref_stored:null;
-  ref.forEach((v,i)=>{ const x=(14+i*sp).toFixed(1), y=yz(Z(+v)).toFixed(1);
+  ref.forEach((v,i)=>{ const x=f(g.dot0+i*sp), y=f(g.yz(Z(+v)));
     h+=(st&&st[i])?`<circle cx="${x}" cy="${y}" r="3.3" fill="#fff" stroke="${o.dot}" stroke-width="2"/>`
                   :`<circle cx="${x}" cy="${y}" r="3.4" fill="${o.dot}" stroke="#fff" stroke-width="1"/>`; });
-  if(fin(zbar)){ const [t,hh]=barBox(zbar);
-    h+=`<rect x="50" y="${t.toFixed(1)}" width="24" height="${hh.toFixed(1)}" rx="3" fill="#1f1d1e"/>`;
-    if(zbar>5) h+=`<path d="M56,4 L62,-2 L68,4" fill="none" stroke="#1f1d1e" stroke-width="2"/>`;
-    if(zbar<-3) h+=`<path d="M56,156 L62,162 L68,156" fill="none" stroke="#1f1d1e" stroke-width="2"/>`;
-    if(o.out) h+=`<rect x="44" y="${(t-5).toFixed(1)}" width="36" height="${(hh+10).toFixed(1)}" rx="5" fill="none" stroke="#333132" stroke-width="2"/>`; }
-  if(fin(o.cmpZ)){ const [t,hh]=barBox(o.cmpZ);
-    h+=`<rect x="86" y="${t.toFixed(1)}" width="22" height="${hh.toFixed(1)}" rx="3" fill="none" stroke="${o.cmpCol}" stroke-width="2.2" stroke-dasharray="4 3"/>`; }
+  if(fin(zbar)){ const [t,hh]=barBox(g,zbar), cx=g.barX+g.barW/2;
+    h+=`<rect x="${f(g.barX)}" y="${f(t)}" width="${f(g.barW)}" height="${f(hh)}" rx="3" fill="#1f1d1e"/>`;
+    if(zbar>5) h+=`<path d="M${f(cx-6)},6 L${f(cx)},0 L${f(cx+6)},6" fill="none" stroke="#1f1d1e" stroke-width="2"/>`;
+    if(zbar<-3) h+=`<path d="M${f(cx-6)},${g.H-6} L${f(cx)},${g.H} L${f(cx+6)},${g.H-6}" fill="none" stroke="#1f1d1e" stroke-width="2"/>`;
+    if(o.out) h+=`<rect x="${f(g.barX-6)}" y="${f(t-5)}" width="${f(g.barW+12)}" height="${f(hh+10)}" rx="5" fill="none" stroke="#333132" stroke-width="2"/>`; }
+  if(fin(o.cmpZ)){ const [t,hh]=barBox(g,o.cmpZ);
+    h+=`<rect x="${f(g.cmpX)}" y="${f(t)}" width="${f(g.cmpW)}" height="${f(hh)}" rx="3" fill="none" stroke="${o.cmpCol}" stroke-width="2.2" stroke-dasharray="4 3"/>`; }
   return h+"</svg>";
 }
-function axSparkSvg(k,vals){
-  const key=AXES[k], v=(vals||[]).map(x=>fin(x)?+x:null);
+function axSparkSvg(k,vals,g){
+  const key=AXES[k], v=(vals||[]).map(x=>fin(x)?+x:null), f=x=>(+x).toFixed(1);
   const pts=v.map((x,i)=>[i,x]).filter(p=>p[1]!=null);
-  let h=`<svg viewBox="0 0 120 60" role="img" aria-label="${esc(L("axName_"+key))}"><rect x="6" y="2" width="108" height="56" rx="6" fill="#f7f6f7"/>`;
+  let h=`<svg viewBox="0 0 ${g.W} ${g.H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(L("axName_"+key))}"><rect x="${g.bx}" y="6" width="${g.bw}" height="${g.H-12}" rx="6" fill="#f7f6f7"/>`;
   if(pts.length){
     let mn=Math.min(...pts.map(p=>p[1])), mx=Math.max(...pts.map(p=>p[1]));
     if(mx-mn<1e-9){ mn-=1; mx+=1; }
-    const n=Math.max(2,v.length);
-    const xy=pts.map(p=>[12+p[0]*(94/(n-1)), 52-(p[1]-mn)/(mx-mn)*44]);
-    if(xy.length>1) h+=`<polyline points="${xy.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ")}" fill="none" stroke="#1f1d1e" stroke-width="1.6" stroke-linejoin="round"/>`;
-    const l=xy[xy.length-1]; h+=`<circle cx="${l[0].toFixed(1)}" cy="${l[1].toFixed(1)}" r="3.2" fill="#1f1d1e"/>`;
+    const n=Math.max(2,v.length), xa=g.bx+6, xb=g.bx+g.bw-8, ya=g.H-14, yb=14;
+    const xy=pts.map(p=>[xa+p[0]*((xb-xa)/(n-1)), ya-(p[1]-mn)/(mx-mn)*(ya-yb)]);
+    if(xy.length>1) h+=`<polyline points="${xy.map(p=>f(p[0])+","+f(p[1])).join(" ")}" fill="none" stroke="#1f1d1e" stroke-width="1.6" stroke-linejoin="round"/>`;
+    const l=xy[xy.length-1]; h+=`<circle cx="${f(l[0])}" cy="${f(l[1])}" r="3.2" fill="#1f1d1e"/>`;
   }
   return h+"</svg>";
 }
@@ -186,6 +196,8 @@ function renderAxes(st){
   else if(r&&r.rec) chip=v?`<span class="chip try">${ICON.try}${esc(L("chipTry")(lab,sg(v.db,0)+" dB"))}</span>`
                          :`<span class="chip">${esc(L("chipSum")(lab,nf(r.rec.dur_s,0)))}</span>`;
   const cmp=live?null:cmpInfo(st);
+  /* 막대 그림은 칸 크기를 안 뒤에 그린다 — 여기서는 그림 함수만 모아 두고(draw[k]), 격자를 넣은 다음 칸을 재서 채운다 */
+  const draw=[];
   const cols=AXES.map((key,k)=>{
     const a=geom[key]||{}, me=src[key]||{};
     const value=live?S.live.values[k]:me.value;
@@ -194,7 +206,8 @@ function renderAxes(st){
     const showOut=!live&&!fOnly&&me.out===true;
     if(!hasBand(a)&&live&&isRefState(st)&&fin(S.live.z[k])){
       /* 기준은 있는데 축별 띠 정보가 아직 없다(첫 검사 전) — 서버가 준 z 로 막대만 */
-      body=axBarSvg(k,{center:0,spread:1,band:null,edge:null,ref:[]},valid?+S.live.z[k]:null,{bandFill:"#ebe9ea",dot:"#5f5c5e",margins:false,out:false,cmpZ:null});
+      const zl=valid?+S.live.z[k]:null;
+      body=g=>axBarSvg(k,{center:0,spread:1,band:null,edge:null,ref:[]},zl,{bandFill:"#ebe9ea",dot:"#5f5c5e",margins:false,out:false,cmpZ:null},g);
       rng=L("axNoBandYet");
     }else if(hasBand(a)){
       let z=null;
@@ -202,19 +215,26 @@ function renderAxes(st){
       else z=fin(value)?(value-a.center)/a.spread:(fin(me.z)?+me.z:null);
       if(!valid) z=null;
       const cz=cmp&&cmp.axes&&cmp.axes[key]&&fin(cmp.axes[key].value)?(cmp.axes[key].value-a.center)/a.spread:null;
-      body=axBarSvg(k,a,z,{bandFill:fOnly?"#f6e4d6":"#ebe9ea",dot:fOnly?"#c2570c":"#5f5c5e",margins:!fOnly,out:showOut,
-                           cmpZ:cz,cmpCol:cmp&&cmp.fault?"#c2570c":"#625f62"});
-      const rg=`${axNum(key,a.band[0],a)} – ${axNum(key,a.band[1],a)} ${axUnit(key,a)}`;
+      const o={bandFill:fOnly?"#f6e4d6":"#ebe9ea",dot:fOnly?"#c2570c":"#5f5c5e",margins:!fOnly,out:showOut,
+               cmpZ:cz,cmpCol:cmp&&cmp.fault?"#c2570c":"#625f62"};
+      body=g=>axBarSvg(k,a,z,o,g);
+      /* 범위 숫자와 단위는 한 덩어리로(줄바꿈 없는 공백, 대시 뒤는 word joiner) — 좁은 칸에서 '%' · 'dB' 나 뒤 숫자만
+         다음 줄로 떨어지던 것. 줄은 '정상 6대' 와 숫자 사이에서만 바뀐다. */
+      const rg=`${axNum(key,a.band[0],a)}\u00a0–\u2060\u00a0${axNum(key,a.band[1],a)}\u00a0${axUnit(key,a)}`;
       rng=fOnly?L("axRangeF")(n,rg):L("axRangeN")(n,rg);
     }else{
-      body=axSparkSvg(k,live?S.liveHist[k]:me.trace);
+      const tr=live?S.liveHist[k].slice():me.trace;
+      body=g=>axSparkSvg(k,tr,g);
       rng=!r&&!live?"":st==="diff"?L("axFewN")(nNormal()):L("axNoRef");
     }
     const vt=!valid?(key==="wobble"?L("noTrack"):"–"):axFmt(key,value,a.unit?a:me);
-    return `<div class="axcol"><div class="axn"><b>${esc(L("axName_"+key))}</b>${showOut?`<span class="outtag">${esc(L("outTag"))}</span>`:""}</div>`+
-      `<span class="axs">${esc(axSub(key,me.aux?me:a,st,n))}</span>${body}`+
-      `<span class="axv${valid&&fin(value)?"":" dim"}">${esc(vt)}</span><span class="axr">${esc(rng)}</span></div>`;
-  }).join("");
+    draw[k]=body;
+    return [`<div class="axn"><b>${esc(L("axName_"+key))}</b>${showOut?`<span class="outtag">${esc(L("outTag"))}</span>`:""}</div>`,
+      `<span class="axs">${esc(axSub(key,me.aux?me:a,st,n))}</span>`, `<div class="axplot"></div>`,
+      `<span class="axv${valid&&fin(value)?"":" dim"}">${esc(vt)}</span>`, `<span class="axr">${esc(rng)}</span>`];
+  });
+  /* 격자는 줄 단위로 채운다(이름 5개 → 설명 5개 → 막대 5개 → 값 → 범위): 줄 높이가 열끼리 같아 막대의 0 선이 한 줄에 선다 */
+  const cells=[0,1,2,3,4].map(row=>cols.map(c=>c[row]).join("")).join("");
   /* 범례 (막대 모드만) */
   let leg="";
   if(anyBand){
@@ -230,7 +250,30 @@ function renderAxes(st){
     leg=`<div class="axleg">${it.join("")}</div>`;
   }
   el.innerHTML=`<div class="axhead"><b>${esc(L("axHead"))}</b><span class="note">${esc(note)}</span><span class="chips">${chip}</span></div>`+
-               `<div class="axgrid">${cols}</div>${leg}`;
+               `<div class="axgrid">${cells}</div>${leg}`;
+  /* 칸 크기(다섯 칸이 같은 줄 · 같은 폭)를 재서 그 크기로 그린다. 그림은 칸 안에 절대 위치라 칸 크기를 바꾸지 않는다. */
+  const plots=el.querySelectorAll(".axplot"), r0=plots.length?plots[0].getBoundingClientRect():null;
+  const g=axGeom(r0&&r0.width>=2?r0.width:120, r0&&r0.height>=2?r0.height:100);
+  AX_SIZE=r0&&r0.width>=2&&r0.height>=2?[Math.round(r0.width),Math.round(r0.height)]:null;
+  plots.forEach((p,k)=>{ if(draw[k]) p.innerHTML=draw[k](g); });
+  watchAxes();
+}
+/* 막대 칸 크기가 바뀌면(창 크기 · 옆 카드 글자 줄 수가 바뀌어 높이를 다시 나눌 때) 그 크기로 다시 그린다.
+   ResizeObserver 콜백 안에서 바로 그리면 관찰 고리 경고가 날 수 있어 다음 프레임에 그린다. */
+let AX_SIZE=null, AX_RO=null, AX_PEND=false;
+function watchAxes(){
+  if(AX_RO||typeof ResizeObserver==="undefined") return;
+  const el=$("axPanel"); if(!el) return;
+  AX_RO=new ResizeObserver(()=>{
+    if(AX_PEND) return; AX_PEND=true;
+    requestAnimationFrame(()=>{ AX_PEND=false;
+      const c=document.querySelector("#axPanel .axplot"); if(!c) return;
+      const b=c.getBoundingClientRect(); if(b.width<2||b.height<2) return;
+      if(AX_SIZE&&Math.abs(b.width-AX_SIZE[0])<1.5&&Math.abs(b.height-AX_SIZE[1])<1.5) return;
+      try{ renderAxes(demoState()); }catch(e){ console.error("[page] axes redraw failed",e); }
+    });
+  });
+  AX_RO.observe(el);
 }
 
 /* ── 스펙트로그램 카드 ─────────────────────────────────────── */
@@ -304,8 +347,12 @@ function renderSpecCard(st){
     Object.assign(sb.style,{left:(bf.x0*100)+"%",width:((bf.x1-bf.x0)*100)+"%",top:(bf.y0*100)+"%",height:((bf.y1-bf.y0)*100)+"%"});
     const v=curVariant(), band=fmtBand(box.f_lo,box.f_hi);
     sl.textContent=v?L("boxInj")(band,sg(v.db,0)+" dB"):L("boxDiff")(band,sg(box.mean_db,1)+" dB");
-    const below=bf.y1<0.8;
-    Object.assign(sl.style,{left:(Math.min(bf.x0,0.62)*100)+"%",top:below?`calc(${bf.y1*100}% + 8px)`:"",bottom:below?"":`calc(${(1-bf.y0)*100}% + 8px)`});
+    /* 글자 상자는 스펙트로그램 안에만 둔다 — 화면에 따라 스펙트로그램 폭 · 높이가 바뀐다. 가로: 상자 시작 x0 에 놓되 자기 폭의
+       x0 만큼 왼쪽으로 당겨(translateX) 오른쪽 끝을 넘지 않게. 세로: 상자 아래(또는 위)에 놓되 끝에서 28px 안쪽까지만. */
+    const below=bf.y1<0.8, X=(Math.max(0,Math.min(1,bf.x0))*100).toFixed(1);
+    Object.assign(sl.style,{left:X+"%",transform:`translateX(-${X}%)`,
+      top:below?`min(calc(${(bf.y1*100).toFixed(1)}% + 8px), calc(100% - 28px))`:"",
+      bottom:below?"":`min(calc(${((1-bf.y0)*100).toFixed(1)}% + 8px), calc(100% - 28px))`});
     sb.hidden=false; sl.hidden=false;
   }else{ sb.hidden=true; sl.hidden=true; }
   /* 탭 데이터 상태 문구 */
@@ -329,10 +376,11 @@ function renderSpecCard(st){
     $("specLegend").innerHTML=`<span class="leg">${esc(L("weak"))}<span class="grad"></span>${esc(L("strong"))}</span>`;
   }
   $("specMeta").textContent=L("specMeta")(dur);
-  /* 오른쪽 주파수 눈금 (파형 칸과 폭을 맞추느라 생긴 104px 자리를 쓴다) */
-  const lf=f=>Math.log(f/flo)/Math.log(fhi/flo);
+  /* 오른쪽 주파수 눈금 (파형 칸과 폭을 맞추느라 생긴 오른쪽 자리를 쓴다). 5k · 1k · 200 은 보조 눈금 — 스펙트로그램이
+     낮게 그려지는 화면에서는 CSS 가 빼서 글자끼리 겹치지 않게 한다(index.html .fax) */
+  const lf=f=>Math.log(f/flo)/Math.log(fhi/flo), MINOR={5000:1,1000:1,200:1};
   $("fAxis").innerHTML=[10000,5000,2000,1000,500,200,100].filter(f=>f>flo*1.05&&f<fhi*0.97)
-    .map(f=>`<span style="top:${((1-lf(f))*100).toFixed(1)}%">${f>=1000?f/1000+"k":f}</span>`).join("");
+    .map(f=>`<span${MINOR[f]?' class="minor"':""} style="top:${((1-lf(f))*100).toFixed(1)}%">${f>=1000?f/1000+"k":f}</span>`).join("");
 }
 function specCaption(st,lv){
   const r=S.result;
@@ -484,13 +532,7 @@ function renderMapCard(st){
   $("mapSub").textContent=st==="s1f"?L("mapSubF"):st==="s0"?L("mapSubS0"):st==="diff"?L("mapSubDiff")(nNormal()):L("mapSubRef");
   renderStrip(st);
   const mp=curMap(st);
-  let out={svg:"",labs:"",leg:[]};
-  if(mp&&mp.mode==="polar") out=polarMap(st,mp);
-  else if(mp&&mp.mode==="mds"&&((mp.points&&mp.points.length)||mp.self)) out=mdsMap(st,mp);
-  else out=emptyMap(st);
-  $("mapSvg").innerHTML=out.svg; $("mapLabs").innerHTML=out.labs;
-  $("mapSvg").setAttribute("aria-label",out.aria||L("tMap"));
-  $("mapLegend").innerHTML=out.leg.join("");
+  const out=paintMap(st,mp);
   const pb=$("pairBtns");
   if(mp&&mp.mode==="mds"&&mp.pairs&&(mp.pairs.near||mp.pairs.far)){
     const b=(k,ids)=>ids&&ids.length===2?`<button class="pbtn${S.pair===k?" sel":""}" data-act="pair" data-v="${k}">${ICON.play}${esc(L(k==="near"?"pairNear":"pairFar")(labelOf(ids[0]),labelOf(ids[1])))}</button>`:"";
@@ -501,40 +543,111 @@ function renderMapCard(st){
     :mp&&mp.mode==="mds"&&out.svg?L("capMapMds"):(r?L("capMapS0"):L("capMapNone"));
   renderBottom(st);
 }
+/* 지도 이름표 자리 고르기 — 디자인 단위(460×380)로 글자 상자를 어림해, 이미 놓인 상자 · 점과 덜 겹치는 후보를 고른다.
+   글자는 px 크기라 지도가 작게 그려질수록 상대적으로 커진다 — 지도가 지금 그려지는 폭으로 px → 디자인 단위를 바꾼다(LAB_SCL).
+   (한 화면 배치에서 지도가 작아지며 별 이름표가 원 자리 이름(느슨 · 보통 · 엄격)을 덮고, 바깥에 몰린 마름모의 +3 · +6 이
+   겹쳐 읽히지 않던 것 — 원래 자리를 첫 후보로 두므로 겹치지 않으면 예전 자리 그대로다) */
+let LAB_SCL=1/0.68;          /* paintMap 이 지도 실제 폭으로 다시 정한다(못 쟀으면 가장 작게 그려질 때 배율 약 0.68) */
+/* 글자 폭 어림: 한글 · ★ = 1em, 영어 대문자 0.7em, 그 밖 0.62em, 빈칸 0.3em */
+function labW(t,px){ let w=0; for(const ch of String(t)) w+=/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u2605]/.test(ch)?px:(ch===" "?px*0.3:/[A-Z]/.test(ch)?px*0.7:px*0.62); return w; }
+/* 이름표 글자 크기(px) — 한 화면 배치에서는 지도 칸 크기에 따라 11–14px 로 바뀐다(index.html .lab). paintMap 이 지도를 그리기 전에
+   숨은 견본 글자로 한 번 잰다(LAB_PX). 못 쟀으면 기본 배치의 크기. */
+let LAB_PX={n:12,star:13,ax:11};
+function measureLabPx(){
+  const box=$("mapLabs"); if(!box) return;
+  const o={};
+  for(const [k,c,d] of [["n","lab",12],["star","lab star",13],["ax","lab ax",11]]){
+    const sp=document.createElement("span"); sp.className=c; sp.style.visibility="hidden"; sp.textContent="x"; box.appendChild(sp);
+    const v=parseFloat(getComputedStyle(sp).fontSize); o[k]=v>=8&&v<=24?v:d; sp.remove(); }
+  LAB_PX=o;
+}
+function labBox(x,y,t,px,padX,padY,ax,ay){ const w=(labW(t,px)+2*padX+2)*LAB_SCL, h=(px*1.3+2*padY)*LAB_SCL;   /* +2px: 어림 오차 여유 */
+  return {x0:x-ax*w,y0:y-ay*h,x1:x-ax*w+w,y1:y-ay*h+h}; }
+/* 겹침 점수 = 겹치는 상자마다 무게(이름표 · 별 3, 견본 점 · 마름모 · 화살표 2, 정상 점 1) + 지도 밖으로 크게 나가면 3.
+   점은 무게 × 덮인 비율로 센다 — 모든 후보가 무언가를 덮을 때 덜 덮는 자리를 고르게(작은 지도에서 별 이름표가 정상 점 하나를
+   통째로 덮던 것). 가장자리를 1.5 단위쯤 스치는 것은 세지 않는다(어림한 글자 상자라 그 정도는 화면에서 안 보인다). */
+function mkPlacer(){
+  const B=[];
+  /* 글자 상자 · 별 · 화살표와 겹치면 무게 그대로, 점(정상 · 견본 · 마름모)은 덮인 비율만큼. res = 아직 안 놓은 원 자리 이름의 예약 자리 */
+  const hits=(b,skipRes)=>{ let n=0;
+    for(const o of B){ if(skipRes&&o.res) continue;
+      const ix=Math.min(b.x1,o.x1)-Math.max(b.x0,o.x0)-1.5, iy=Math.min(b.y1,o.y1)-Math.max(b.y0,o.y0)-1.5;
+      if(ix>0&&iy>0) n+=o.frac?o.w*Math.min(1,(ix*iy)/Math.max(1,(o.x1-o.x0)*(o.y1-o.y0))):o.w; }
+    if(b.x0<-12||b.x1>MW+12||b.y0<-12||b.y1>MH+12) n+=3;
+    return n; };
+  const add=(b,w,opt)=>{ b.w=w==null?3:w; if(opt) Object.assign(b,opt); B.push(b); return b; };
+  return {add, dot:(x,y,r,w)=>add({x0:x-r,y0:y-r,x1:x+r,y1:y+r},w==null?1:w,{frac:true}), hits,
+    pick:cands=>{ let best=null, bn=1e9; for(const c of cands){ const n=hits(c.b); if(n<bn){ bn=n; best=c; } } add(best.b,3); return best; }};
+}
+/* 지도 그림 + 이름표 + 범례. 이름표 자리는 지도가 그려지는 크기(배율)에 따라 고르므로, 지도 칸 크기가 바뀌면 이것만 다시 부른다(watchMap). */
+let MAP_W=0, MAP_RO=null, MAP_PEND=false;
+function paintMap(st,mp){
+  const fr=$("mapFrame"), fw=fr?fr.getBoundingClientRect().width:0;
+  MAP_W=fw; LAB_SCL=fw>=40?MW/fw:1/0.68;          /* 디자인 단위 / px — 아직 못 쟀으면 가장 작게 그려질 때로 어림 */
+  if(fw>=40) measureLabPx();
+  let out={svg:"",labs:"",leg:[]};
+  if(mp&&mp.mode==="polar") out=polarMap(st,mp);
+  else if(mp&&mp.mode==="mds"&&((mp.points&&mp.points.length)||mp.self)) out=mdsMap(st,mp);
+  else out=emptyMap(st);
+  $("mapSvg").innerHTML=out.svg; $("mapLabs").innerHTML=out.labs;
+  $("mapSvg").setAttribute("aria-label",out.aria||L("tMap"));
+  $("mapLegend").innerHTML=out.leg.join("");
+  watchMap();
+  return out;
+}
+function watchMap(){
+  if(MAP_RO||typeof ResizeObserver==="undefined") return;
+  const fr=$("mapFrame"); if(!fr) return;
+  MAP_RO=new ResizeObserver(()=>{
+    if(MAP_PEND) return; MAP_PEND=true;
+    requestAnimationFrame(()=>{ MAP_PEND=false;
+      const w=fr.getBoundingClientRect().width; if(w<40||Math.abs(w-MAP_W)<2) return;
+      try{ const st=demoState(); paintMap(st,curMap(st)); }catch(e){ console.error("[page] map redraw failed",e); }
+    });
+  });
+  MAP_RO.observe(fr);
+}
 function polarMap(st,mp){
   const pos=S.dial.pos, rings=Object.assign({},S.dial.rings,mp.rings||{});
   const RL=+rings["-1"]||2.4, RN=+rings["0"]||1.8, RS=+rings["1"]||1.4;
   const K=56*2.4/Math.max(2.4,RL,RN,RS), R0=Math.max(RL,RN,RS)*K, RMAX=Math.max(RL,RN,RS)*1.27;
   const P=(rr,deg)=>{ const a=(fin(deg)?deg:0)*Math.PI/180, q=Math.min(+rr,RMAX)*K; return [CX+q*Math.cos(a),CY+q*Math.sin(a)]; };
   let svg="", labs=[];
-  /* 5축 눈금: 바깥 원 바로 밖 짧은 선 + 이름. '점선 밖' 인 축의 이름은 테두리 */
-  const deg=mapAxisDeg(), axOut=axByKey(curAxes());
+  const PL=mkPlacer();
+  /* 5축 눈금: 바깥 원 바로 밖 짧은 선 + 이름. '점선 밖' 인 축의 이름은 테두리. 이름은 점 · 별을 그린 뒤에 놓는다(아래 axLabs) */
+  const deg=mapAxisDeg(), axOut=axByKey(curAxes()), axl=[];
   for(const key of AXES){ const th=(+deg[key])*Math.PI/180;
     svg+=`<line x1="${(CX+1.03*R0*Math.cos(th)).toFixed(1)}" y1="${(CY+1.03*R0*Math.sin(th)).toFixed(1)}" x2="${(CX+1.13*R0*Math.cos(th)).toFixed(1)}" y2="${(CY+1.13*R0*Math.sin(th)).toFixed(1)}" stroke="#8a8789" stroke-width="2.6" stroke-linecap="round"/>`;
-    const on=!liveView()&&st!=="s1f"&&axOut[key]&&axOut[key].out===true;
-    labs.push(`<span class="lab ax${on?" on":""}" style="${pct(CX+1.25*R0*Math.cos(th),CY+1.25*R0*Math.sin(th))}">${esc(L("axMap_"+key))}</span>`); }
+    axl.push({th,on:!liveView()&&st!=="s1f"&&axOut[key]&&axOut[key].out===true,t:L("axMap_"+key)}); }
   /* 원: 느슨 · 엄격은 회색 점선, 지금 자리는 청록 실선 (click 의 원 문법) */
   for(const rr of [RL,RS]) svg+=`<circle cx="${CX}" cy="${CY}" r="${(rr*K).toFixed(1)}" fill="none" stroke="#c9c7c8" stroke-width="1.4" stroke-dasharray="4 5"/>`;
   const rc=ringOf(pos)||RN;
   svg+=`<circle cx="${CX}" cy="${CY}" r="${(rc*K).toFixed(1)}" fill="#00a884" fill-opacity="0.07" stroke="#00a884" stroke-width="2.5"/>`;
-  [[-1,RL],[0,RN],[1,RS]].forEach(([p,rr])=>labs.push(`<span class="lab ring${p===pos?" on":""}" style="${pct(CX-0.588*rr*K,CY+0.809*rr*K)}">${esc(L(LVLKEY[String(p)]))}</span>`));
   const pts=mp.points||[], nN=pts.filter(p=>p.role==="normal").length;
-  if(nN) labs.push(`<span class="lab ttl" style="${pct(CX,CY-R0-25)}">${esc(L("mapTitle")(nN))}</span>`);
+  /* 제목은 위쪽 두 눈금(회전 · 탁탁) 이름보다 조금 더 위에 — 지도가 작게 그려지는 화면 · 긴 영어 제목에서 겹치지 않게 */
+  if(nN){ const t=L("mapTitle")(nN); PL.add(labBox(CX,CY-R0-32,t,LAB_PX.star,0,0,0.5,0));
+    labs.push(`<span class="lab ttl" style="${pct(CX,CY-R0-32)}">${esc(t)}</span>`); }
   const r=S.result, far=r&&r.verdict?r.verdict.far_ref:null;
   let farLab=far; if(!farLab){ let mx=-1; for(const p of pts) if(p.role==="normal"&&fin(p.r)&&p.r>mx){ mx=p.r; farLab=p.label; } }
+  /* 점 · 별 · 마름모를 먼저 그리고 장애물로 등록한 뒤, 이름표를 하나씩 덜 겹치는 자리에 놓는다 */
   let anyStored=false, anyFault=false;
+  const named=[];                                   /* [x, y, 종류, 글자] — 이름표를 달 점 */
   for(const p of pts){ if(!fin(p.r)) continue; const [x,y]=P(p.r,p.deg);
-    if(p.role==="normal"){ svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="#5f5c5e"/>`;
-      if(farLab&&p.label===farLab&&isRefState(st)) labs.push(`<span class="lab c" style="${pct(x+14,y-9)};color:#333132">${esc(p.label)}</span>`); }
-    else if(p.role==="fault"){ anyFault=true;
+    if(p.role==="normal"){ svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="#5f5c5e"/>`; PL.dot(x,y,5);
+      if(farLab&&p.label===farLab&&isRefState(st)) named.push([x,y,"n",p.label]); }
+    else if(p.role==="fault"){ anyFault=true; PL.dot(x,y,6.5,2);
       if(p.stored){ anyStored=true; svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#fff" stroke="#c2570c" stroke-width="3"/>`; }
       else svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="#c2570c"/>`;
-      labs.push(`<span class="lab f" style="${pct(x+(x>CX+150?-28:10),y-8)}">${esc(p.label)}</span>`); }
-    else svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#fff" stroke="#8a8789" stroke-width="2"/>`;
+      named.push([x,y,"f",p.label]); }
+    else { svg+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#fff" stroke="#8a8789" stroke-width="2"/>`; PL.dot(x,y,4.5); }
   }
   const self=mp.self&&fin(mp.self.r)?mp.self:null;
   let sx=null, sy=null;
-  if(self){ [sx,sy]=P(self.r,self.deg); }
+  /* 별(반투명 원 r=19)은 r=16 상자로 막는다 — 별 이름표 원래 자리(별 중심에서 17)가 원 가장자리에 닿는 것은 디자인 그대로라
+     겹침으로 세지 않는다(세면 옆자리 후보가 모두 벌점을 받아, 정상 점을 덮는 위 · 아래 자리가 뽑혔다) */
+  if(self){ [sx,sy]=P(self.r,self.deg); PL.add({x0:sx-16,y0:sy-16,x1:sx+16,y1:sy+16},3);
+    /* 범위 밖 별의 바깥 화살표도 막는다(별 이름표가 화살표를 덮던 것) */
+    if(+self.r>RMAX){ const a=(self.deg||0)*Math.PI/180, ex=sx+24*Math.cos(a), ey=sy+24*Math.sin(a); PL.add({x0:ex-9,y0:ey-9,x1:ex+9,y1:ey+9},2); } }
   /* 감도 시연(정상만): 이 녹음에 변화를 섞으면 가는 세 자리. 지금 자리 원 안 = 청록, 밖 = 주황, 고른 것은 채움 */
   const lad=st==="s1n"?(curLadder()||[]):[];      /* 같은 녹음 · 같은 적용본 · 보류 아님(F8 · F9) */
   let anyIn=false, anyOut=false, lp=[];
@@ -545,18 +658,62 @@ function polarMap(st,mp){
     lad.forEach((v,i)=>{ const p=lp[i]; if(!p) return; const inn=varIn(v,pos,rc);
       if(inn===true) anyIn=true; else if(inn===false) anyOut=true;
       const col=inn===true?"#00796b":inn===false?"#b24a05":"#8a8789";
-      svg+=`<path d="${diamond(p[0],p[1])}" fill="${S.sel===i+1?col:"#fff"}" stroke="${col}" stroke-width="2.6"/>`;
-      labs.push(`<span class="lab c mono" style="${pct(p[0],p[1]+16)};font-size:11px;font-weight:500;color:#333132">${esc(sg(v.db,0))}</span>`); });
+      svg+=`<path d="${diamond(p[0],p[1])}" fill="${S.sel===i+1?col:"#fff"}" stroke="${col}" stroke-width="2.6"/>`; PL.dot(p[0],p[1],7,2); });
   }
+  /* 원 자리 이름(느슨 · 보통 · 엄격)의 원래 자리(왼쪽 아래 126°)를 먼저 예약한다 — 별 이름표 · 숫자 · 견본 이름이 그 자리를
+     피해 가서, 원 자리 이름이 결과 · 창 크기마다 옮겨 다니지 않게(옮기는 것은 점 · 별이 그 자리를 덮을 때만) */
+  const RAY0=126*Math.PI/180;
+  /* 예약 무게(0.6)는 정상 점 하나를 덮는 것(1)보다 가볍다 — 점을 가리느니 원 자리 이름을 옮긴다 */
+  for(const [p,rr] of [[-1,RL],[0,RN],[1,RS]]) PL.add(labBox(CX+Math.cos(RAY0)*rr*K,CY+Math.sin(RAY0)*rr*K,L(LVLKEY[String(p)]),LAB_PX.n,4,0,0.5,0.5),0.6,{res:true});
+  /* 5축 이름: 원래 자리(눈금 바깥 1.25 R0)를 첫 후보로, 점 · 별 · 제목과 겹치면 눈금 옆으로(원 둘레 방향) 비켜 놓는다.
+     지도가 작게 그려지면 글자가 상대적으로 커져, 바깥에 놓인 견본 점(예: 보관품 F2)을 '크기' 이름표가 반쯤 덮었다. */
+  for(const a of axl){ const ct=Math.cos(a.th), sn=Math.sin(a.th), cand=[];
+    for(const [dt,dr] of [[0,0],[13,0],[-13,0],[0,9],[24,0],[-24,0],[13,9],[-13,9],[34,0],[-34,0]]){
+      const x=CX+(1.25*R0+dr)*ct-dt*sn, y=CY+(1.25*R0+dr)*sn+dt*ct;
+      cand.push({x,y,b:labBox(x,y,a.t,LAB_PX.ax,7.5,2.5,0.5,0.5)}); }
+    const c=PL.pick(cand);
+    labs.push(`<span class="lab ax${a.on?" on":""}" style="${pct(c.x,c.y)}">${esc(a.t)}</span>`); }
   if(self){
     svg+=`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(sx,sy)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
     if(+self.r>RMAX){ const a=(self.deg||0)*Math.PI/180, ex=sx+24*Math.cos(a), ey=sy+24*Math.sin(a);
       svg+=`<path d="M${(ex-5*Math.sin(a)).toFixed(1)},${(ey+5*Math.cos(a)).toFixed(1)}L${(ex+7*Math.cos(a)).toFixed(1)},${(ey+7*Math.sin(a)).toFixed(1)}L${(ex+5*Math.sin(a)).toFixed(1)},${(ey-5*Math.cos(a)).toFixed(1)}" fill="none" stroke="#1f1d1e" stroke-width="2"/>`; }
     const lt=L("starLab")(self.label||(r&&r.rec?r.rec.label:""),false);
-    const l0=lp.find(Boolean);                      /* 마름모 길과 반대쪽에 이름을 단다 */
-    const left=l0?(l0[0]>=sx):(sx>MW-95);
-    labs.push(`<span class="lab star" style="${pct(left?sx-17:sx+17,sy-12)};${left?"transform:translateX(-100%)":""}">${esc(lt)}</span>`);
+    const l0=lp.find(Boolean);                      /* 마름모 길과 반대쪽에 이름을 단다(겹치면 반대쪽 → 위 · 아래 대각) */
+    const prefLeft=l0?(l0[0]>=sx):(sx>MW-95);
+    /* 후보: 옆(원래 자리, 별 위쪽 끝에 맞춤) 두 곳 → 위 · 아래 대각 네 곳. 정상 점을 덮지 않는 자리를 먼저 고른다 */
+    const S1=(left,dy,ay)=>{ const x=left?sx-17:sx+17; return {x,y:sy+dy,ax:left?1:0,ay,b:labBox(x,sy+dy,lt,LAB_PX.star,9,3,left?1:0,ay)}; };
+    const S2=(dy,ay)=>({x:sx,y:sy+dy,ax:0.5,ay,b:labBox(sx,sy+dy,lt,LAB_PX.star,9,3,0.5,ay)});     /* 별 바로 위 · 아래 가운데 */
+    const cand=[S1(prefLeft,-12,0),S1(!prefLeft,-12,0),S1(prefLeft,-14,1),S1(!prefLeft,-14,1),S1(prefLeft,14,0),S1(!prefLeft,14,0),
+                S2(-22,1),S2(22,0),S1(prefLeft,-30,1),S1(!prefLeft,-30,1),S1(prefLeft,30,0),S1(!prefLeft,30,0)];
+    const c=PL.pick(cand);
+    labs.push(`<span class="lab star" style="${pct(c.x,c.y)};transform:translate(${-c.ax*100}%,${-c.ay*100}%)">${esc(lt)}</span>`);
   }
+  /* 마름모 숫자(+3 · +6 · +10): 아래(원래 자리) → 위 → 오른쪽 → 왼쪽 → 네 대각 → 더 아래 중 덜 겹치는 자리 */
+  lad.forEach((v,i)=>{ const p=lp[i]; if(!p) return; const t=sg(v.db,0);
+    const C=(dx,dy,ax,ay)=>({x:p[0]+dx,y:p[1]+dy,tf:`translate(${-ax*100}%,${-ay*100}%)`,b:labBox(p[0]+dx,p[1]+dy,t,11,0.5,0,ax,ay)});
+    const c=PL.pick([C(0,16,0.5,0.5),C(0,-16,0.5,0.5),C(11,0,0,0.5),C(-11,0,1,0.5),
+                     C(8,12,0,0),C(8,-12,0,1),C(-8,12,1,0),C(-8,-12,1,1),C(0,30,0.5,0.5),C(0,-30,0.5,0.5)]);
+    labs.push(`<span class="lab mono" style="${pct(c.x,c.y)};transform:${c.tf};font-size:11px;font-weight:500;color:#333132">${esc(t)}</span>`); });
+  /* 견본 · 가장 먼 정상의 이름: 오른쪽 위(원래 자리) → 반대쪽 → 아래 → 위 */
+  for(const [x,y,kind,t] of named){
+    /* 견본은 점 오른쪽 가운데(오른쪽 끝 점은 왼쪽), 가장 먼 정상은 점 오른쪽 위 — 원래 자리를 첫 후보로 */
+    const rgt=kind==="f"?!(x>CX+150):true, dx=kind==="f"?10:8, yy=kind==="f"?y:y-9;
+    /* 후보: 원래 자리 → 반대쪽 → 아래 · 위 → 네 대각 → 한 칸 더 먼 네 곳(방금 검사한 별이 견본 점 바로 위에 앉아 가까운 자리가
+       모두 별에 걸릴 때 — 같은 소리의 견본을 검사하면 생긴다) */
+    const N=(nx,ny,ax,ay)=>({x:nx,y:ny,tf:`translate(${-ax*100}%,${-ay*100}%)`,b:labBox(nx,ny,t,LAB_PX.n,1,0,ax,ay)});
+    const c=PL.pick([N(rgt?x+dx:x-dx,yy,rgt?0:1,0.5),N(rgt?x-dx:x+dx,yy,rgt?1:0,0.5),N(x,y+15,0.5,0.5),N(x,y-17,0.5,0.5),
+                     N(x+dx-2,y-9,0,1),N(x+dx-2,y+9,0,0),N(x-dx+2,y-9,1,1),N(x-dx+2,y+9,1,0),
+                     N(rgt?x+dx+12:x-dx-12,yy,rgt?0:1,0.5),N(x,y-28,0.5,0.5),N(x,y+26,0.5,0.5),N(rgt?x-dx-12:x+dx+12,yy,rgt?1:0,0.5)]);
+    labs.push(kind==="f"?`<span class="lab f" style="${pct(c.x,c.y)};transform:${c.tf}">${esc(t)}</span>`
+                        :`<span class="lab" style="${pct(c.x,c.y)};transform:${c.tf};color:#333132">${esc(t)}</span>`);
+  }
+  /* 원 자리 이름(느슨 · 보통 · 엄격): 원래는 왼쪽 아래(126°) 한 줄. 별 · 이름표 · 점이 그 자리에 있으면 오른쪽 아래(54°) · 위(−90°)로.
+     세 이름이 한 줄에 서므로 거의 세로인 방향만 쓴다(가로에 가까우면 이웃 원의 이름끼리 겹친다) */
+  const rays=[126,54,-90].map(d=>{ const a=d*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
+    const it=[[-1,RL],[0,RN],[1,RS]].map(([p,rr])=>({p,x:CX+ca*rr*K,y:CY+sa*rr*K,t:L(LVLKEY[String(p)])}));
+    return {it,n:it.reduce((s,q)=>s+PL.hits(labBox(q.x,q.y,q.t,LAB_PX.n,4,0,0.5,0.5),true),0)+(d===126?0:0.9)}; });   /* 원래 방향을 조금 더 선호 — 정상 점 하나를 통째로 덮으면(흰 바탕이라 점이 사라진다) 옮긴다 */
+  let ray=rays[0]; for(const q of rays) if(q.n<ray.n) ray=q;
+  for(const q of ray.it) labs.push(`<span class="lab ring${q.p===pos?" on":""}" style="${pct(q.x,q.y)}">${esc(q.t)}</span>`);
   const leg=[legItem(MK.normal,L("lgMapNormal"))];
   if(st!=="s1n"){ if(anyFault) leg.push(legItem(MK.fault,L("lgMapFault"))); if(anyStored) leg.push(legItem(MK.stored,L("lgMapStored"))); }
   if(self) leg.push(legItem(MK.star,isRefState(st)?L("lgMapStarIns"):L("lgMapStarRec")));
@@ -575,13 +732,7 @@ function mdsMap(st,mp){
     return [a,b]; };
   const pr=mp.pairs||{};
   const ef=pair(pr.far,"far"), en=pair(pr.near,"near");
-  /* 쌍 이름은 선의 가운데에서 수직으로 비켜, 다른 쌍의 선과 반대쪽에 놓는다(목업: 닮은 쌍 오른쪽 · 다른 쌍 왼쪽) */
-  const mid=e=>[(e[0][0]+e[1][0])/2,(e[0][1]+e[1][1])/2];
-  const side=(e,away,w)=>{ const m=mid(e); let nx=-(e[1][1]-e[0][1]), ny=e[1][0]-e[0][0]; const l=Math.hypot(nx,ny)||1; nx/=l; ny/=l;
-    if(away&&nx*(away[0]-m[0])+ny*(away[1]-m[1])>0){ nx=-nx; ny=-ny; }
-    return [m[0]+nx*(w/2+10), m[1]+ny*16]; };
-  if(en) labs.push(`<span class="lab c" style="${pct(...side(en,ef?mid(ef):null,70))};font-weight:700;color:#00695c">${esc(L("nearPair"))}</span>`);
-  if(ef) labs.push(`<span class="lab c" style="${pct(...side(ef,en?mid(en):null,70))};color:#625f62">${esc(L("farPair"))}</span>`);
+  const PL=mkPlacer();
   let sx=null, sy=null; if(self) [sx,sy]=XY(self.x,self.y);
   let anyF=false, anyS=false, anyN=false, anyT=false;
   for(const p of pts){ const [x,y]=XY(p.x,p.y);
@@ -593,14 +744,34 @@ function mdsMap(st,mp){
     const nearStar=(sx!=null&&((x>sx-8&&x<sx+70&&Math.abs(y-sy)<26)||(x<sx&&sx-x<80&&Math.abs(y-sy)<60)))||x>MW-60;
     const col=p.role==="fault"?"color:#8f3f06;font-weight:700;font-size:13px":"color:#625f62;font-weight:700";
     labs.push(`<span class="lab" style="${pct(nearStar?x-30:x+12,y-8)};${col}">${esc(p.label)}</span>`);
+    /* 쌍 이름 자리 고르기에 쓸 장애물: 점(덮인 비율) · 점 이름(글자 상자) */
+    PL.dot(x,y,p.role==="fault"?7:5.5,p.role==="fault"?2:1);
+    PL.add(labBox(nearStar?x-30:x+12,y-8,p.label,p.role==="fault"?13:LAB_PX.n,0,0,0,0),3);
   }
   if(self){
     svg+=`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(sx,sy)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
     const r=S.result, stored=r&&r.rec&&r.rec.role==="fault"&&storedOf(r.rec.id);
-    const left=sx>MW-150;
-    labs.push(`<span class="lab star" style="${pct(left?sx-17:sx+17,sy+6)};${left?"transform:translateX(-100%)":""}">${esc(L("starLab")(self.label||"",stored))}</span>`);
+    const left=sx>MW-150, slab=L("starLab")(self.label||"",stored);
+    labs.push(`<span class="lab star" style="${pct(left?sx-17:sx+17,sy+6)};${left?"transform:translateX(-100%)":""}">${esc(slab)}</span>`);
+    PL.add({x0:sx-16,y0:sy-16,x1:sx+16,y1:sy+16},3); PL.add(labBox(left?sx-17:sx+17,sy+6,slab,LAB_PX.star,9,3,left?1:0,0),3);
   }
   labs.push(`<span class="lab" style="left:0;bottom:0;display:inline-flex;align-items:center;gap:8px;color:#625f62"><span style="width:44px;height:0;border-top:2px solid #8a8789;display:inline-block"></span>${esc(L("closerSimilar"))}</span>`);
+  PL.add({x0:0,y0:MH-16*LAB_SCL,x1:(52+labW(L("closerSimilar"),LAB_PX.n))*LAB_SCL,y1:MH},3);
+  /* 쌍 이름: 선 가운데에서 수직으로 비켜 다른 쌍의 선과 반대쪽(목업: 닮은 쌍 오른쪽 · 다른 쌍 왼쪽)이 원래 자리. 점 · 별 · 이름과
+     겹치면 반대쪽 → 선을 따라 앞 · 뒤(0.3 · 0.7)로 옮긴다. 폭은 글자로 어림한다(영어 'most similar pair' 가 점을 덮던 것). */
+  const mid=e=>[(e[0][0]+e[1][0])/2,(e[0][1]+e[1][1])/2];
+  const pairLab=(e,away,t,css)=>{
+    let nx=-(e[1][1]-e[0][1]), ny=e[1][0]-e[0][0]; const l=Math.hypot(nx,ny)||1; nx/=l; ny/=l;
+    const m=mid(e); if(away&&nx*(away[0]-m[0])+ny*(away[1]-m[1])>0){ nx=-nx; ny=-ny; }
+    const w=labW(t,12)*LAB_SCL, cand=[];
+    for(const [dx,dy] of [[10,16],[30,34]]) for(const f of [0.5,0.32,0.68]) for(const sg of [1,-1]){
+      const px=e[0][0]+(e[1][0]-e[0][0])*f, py=e[0][1]+(e[1][1]-e[0][1])*f, x=px+sg*nx*(w/2+dx), y=py+sg*ny*dy;
+      cand.push({x,y,b:labBox(x,y,t,LAB_PX.n,1,0,0.5,0.5)}); }
+    const c=PL.pick(cand);
+    labs.push(`<span class="lab c" style="${pct(c.x,c.y)};${css}">${esc(t)}</span>`);
+  };
+  if(en) pairLab(en,ef?mid(ef):null,L("nearPair"),"font-weight:700;color:#00695c");
+  if(ef) pairLab(ef,en?mid(en):null,L("farPair"),"color:#625f62");
   const leg=[];
   if(anyN) leg.push(legItem(MK.normal,L("lgMapNormal")));
   if(anyF) leg.push(legItem(MK.fault,L("lgMapFaultS")));
@@ -613,9 +784,12 @@ function emptyMap(st){
   const r=S.result, rings=[+S.dial.rings["-1"]||2.4,+S.dial.rings["0"]||1.8,+S.dial.rings["1"]||1.4];
   let svg=rings.map(rr=>`<circle cx="200" cy="205" r="${(rr*46).toFixed(1)}" fill="none" stroke="#dddbdc" stroke-width="1.4" stroke-dasharray="3 6"/>`).join("");
   const labs=[`<span class="lab c" style="${pct(200,205)};color:#8a8789">${esc(L("emptyCenter"))}</span>`,
-              `<span class="lab c" style="${pct(200,54)};color:#625f62">${esc(L("emptyTop"))}</span>`];
+              /* 안내 글자는 오른쪽 위 별(x 361 부터)에 닿지 않는 폭(68 %) 안에서 줄을 바꾼다 — 좁은 화면 · 영어에서 지도 카드
+                 왼쪽 밖으로 나가던 것. 들어가면 예전처럼 한 줄 */
+              `<span class="lab c" style="${pct(200,54)};color:#625f62;white-space:normal;width:max-content;max-width:68%;text-align:center">${esc(L("emptyTop"))}</span>`];
   if(r&&r.rec){ svg+=`<circle cx="380" cy="76" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(380,76)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
-    labs.push(`<span class="lab star" style="${pct(305,100)}">${esc(L("starNoPlace")(r.rec.label))}</span>`); }
+    /* 이름표는 별의 왼쪽 아래에 오른쪽 끝을 맞춘다 — 지도가 작아져도 지도 밖(오른쪽 칸)으로 넘지 않게 */
+    labs.push(`<span class="lab star" style="${pct(398,100)};transform:translateX(-100%)">${esc(L("starNoPlace")(r.rec.label))}</span>`); }
   return {svg,labs:labs.join(""),leg:[],aria:L("ariaEmpty")};
 }
 ACT.pair=el=>{
@@ -700,12 +874,15 @@ function dialHtml(pos){
   const P=[0.2,0.5,0.85][pos+1]!=null?[0.2,0.5,0.85][pos+1]:0.5, th=Math.PI-P*Math.PI;
   const kx=80+60*Math.cos(th), ky=90-60*Math.sin(th);
   const pills=[-1,0,1].map(p=>`<button class="${p===pos?"on":""}" data-act="dial" data-v="${p}">${esc(L(LVLKEY[String(p)]))}</button>`).join("");
+  /* 반원(안에 지금 자리 이름) 옆에 세 자리 단추와 '예시 기준' 칩 — 좁은 칸에서는 단추가 반원 아래로 내려간다 */
   return `<div class="dial"><span class="dialhead"><b>${esc(L("dialT"))}</b><span class="note">${esc(L("dialNote"))}</span></span>`+
+    `<div class="dialrow"><div class="dialarc">`+
     `<svg width="150" height="92" viewBox="0 0 160 98" role="img" aria-label="${esc(L("dialAria"))}"><path d="M20,90 A60,60 0 0,1 140,90" fill="none" stroke="#ebe9ea" stroke-width="12" stroke-linecap="round"/>`+
     `<path d="M20,90 A60,60 0 0,1 ${kx.toFixed(1)},${ky.toFixed(1)}" fill="none" stroke="#00a884" stroke-width="12" stroke-linecap="round"/>`+
     `<circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="8" fill="#fff" stroke="#00796b" stroke-width="3"/></svg>`+
-    `<div class="dialname">${esc(L(LVLKEY[String(pos)]))}</div><div class="lvls" role="group">${pills}</div>`+
-    (S.dial.example!==false?`<span class="chip ex" title="${esc(L("exTitle"))}">${esc(L("exChipDial"))}</span>`:"")+`</div>`;
+    `<div class="dialname">${esc(L(LVLKEY[String(pos)]))}</div></div>`+
+    `<div class="dialctl"><div class="lvls" role="group">${pills}</div>`+
+    (S.dial.example!==false?`<span class="chip ex" title="${esc(L("exTitle"))}">${esc(L("exChipDial"))}</span>`:"")+`</div></div></div>`;
 }
 ACT.dial=el=>{ const p=+el.dataset.v; if(p===S.dial.pos) return; send({cmd:"dial",pos:p}); };   /* 서버가 dial 로 확정한다 (click) */
 H.dial=function(m){ if(m.pos!=null) S.dial.pos=+m.pos; if(m.rings) S.dial.rings=m.rings; S.lastToggle=0; renderAll(); };

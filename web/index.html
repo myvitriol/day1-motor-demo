@@ -90,8 +90,10 @@
             border-radius:8px;font-size:14px;cursor:pointer}
   .menu .mi:hover{background:var(--g1)}
   .menu .mi .ck{width:14px;flex:none;color:var(--acc);font-weight:700}
-  .menu .mi .rt{margin-left:auto;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--g2);color:var(--tx2)}
-  .menu .mi .rt.n{background:var(--blusoft);color:var(--blutx)} .menu .mi .rt.f{background:var(--orgsoft);color:var(--orgtx)}
+  /* 예시 파일 이름 = 파일 id + 짧은 설명(정상 · 불량 · 종류 · 보관품). F 번호는 셋업마다 달라 메뉴에는 쓰지 않는다. */
+  .menu .mi .fid{font-family:var(--mono);font-size:13px;white-space:nowrap}
+  .menu .mi .tg{font-size:13px;font-weight:700;color:var(--tx2)}
+  .menu .mi .tg.n{color:var(--blutx)} .menu .mi .tg.f{color:var(--orgtx)}
   .menu .sep{height:1px;background:var(--hair);margin:6px 4px}
   .menu .none{font-size:13px;color:var(--tx3);padding:4px 10px 6px}
   .menu .row{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px 8px}
@@ -113,30 +115,32 @@
   .note{font-size:12px;line-height:1.5;color:var(--tx2)}
   /* 시간축을 쓰는 두 패널(파형 · 스펙트로그램)은 같은 왼쪽 64px · 같은 오른쪽 104px 를 쓴다 — 어긋나면 같은 시각이
      서로 다른 x 에 그려진다(click 의 .plot.inset 원칙). 목업은 스펙트로그램이 104px 더 넓었다. */
-  .trow{display:grid;grid-template-columns:64px minmax(0,1fr) 104px;gap:8px;align-items:center}
-  .tleft{display:flex;flex-direction:column;font-size:12px;color:var(--tx2);line-height:1.35;min-width:0}
+  .trow{display:grid;grid-template-columns:64px minmax(0,1fr) 104px;gap:8px;align-items:stretch}
+  .tleft{display:flex;flex-direction:column;justify-content:center;font-size:12px;color:var(--tx2);line-height:1.35;min-width:0}
   .tleft b{font-weight:700;color:var(--tx)}
   .plot{position:relative;min-width:0}
   .plot canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   .wplot{height:128px}
-  .tright{position:relative;height:128px;min-width:0}
-  .tright .lockmsg{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:1.4;color:var(--tx2);padding-top:28px}
+  /* 파형 오른쪽 칸: 글자는 흐름 안에 둔다(칸 높이가 글자보다 작아지지 않게) — 화살표만 글자 묶음 왼쪽에 겹쳐 그린다 */
+  .tright{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center}
+  .tright .lockmsg{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:1.4;color:var(--tx2)}
+  .tright .rd{position:relative;padding-left:22px}
   .tright .arrow{position:absolute;left:0;top:0}
-  .tright .ro{position:absolute;left:22px;display:flex;flex-direction:column;line-height:1.25;color:var(--acctx)}
+  .tright .ro{display:flex;flex-direction:column;line-height:1.25;color:var(--acctx)}
   .tright .ro span{font-size:12px}
   .tright .ro b{font-family:var(--mono);font-size:21px;font-weight:500;white-space:nowrap}
 
-  /* five-axis panel */
+  /* five-axis panel — 5열 × 5줄 격자(이름 · 설명 · 막대 · 값 · 범위). 줄 높이를 열끼리 맞춰 막대의 0 선이 한 줄에 선다. */
   .axpanel{border-top:1px solid var(--hair);padding-top:12px;display:flex;flex-direction:column;gap:10px}
   .axhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:26px}
   .axhead>b{font-size:13px;font-weight:700}
   .axhead .chips{margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap}
-  .axgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-  .axcol{display:flex;flex-direction:column;gap:3px;min-width:0}
-  .axn{display:flex;align-items:center;gap:6px;min-height:22px}
+  .axgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:auto auto 136px auto auto;column-gap:12px;row-gap:3px}
+  .axn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-height:22px;min-width:0}
   .axn b{font-size:14px;font-weight:700;white-space:nowrap}
-  .axs{font-size:11px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .axcol svg{display:block;width:100%;height:auto;overflow:visible}
+  .axs{font-size:11px;line-height:1.3;color:var(--tx2);min-width:0}
+  .axplot{position:relative;min-width:0;min-height:0}
+  .axplot svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
   .axv{font-family:var(--mono);font-size:14px;font-weight:500;white-space:nowrap}
   .axv.dim{color:var(--tx3)}
   .axr{font-size:11px;line-height:1.35;color:var(--tx2)}
@@ -175,7 +179,7 @@
   .fax span{position:absolute;left:4px;transform:translateY(-50%);font-family:var(--mono);font-size:11px;color:var(--tx3);white-space:nowrap}
   .sbox{position:absolute;border:2px dashed #fff;border-radius:10px;pointer-events:none}
   .slab{position:absolute;padding:4px 10px;border-radius:8px;background:#fff;font-size:13px;font-weight:700;color:var(--tx);
-        box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap;pointer-events:none}
+        box-shadow:0 1px 4px rgba(0,0,0,.25);width:max-content;max-width:100%;line-height:1.35;pointer-events:none}
   .smsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 24px;
         color:#e9e2f2;font-size:14px;pointer-events:none}
   .wmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx3);font-size:13px;pointer-events:none}
@@ -203,6 +207,10 @@
   .tryrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
   .tryrow b{font-size:13px}
   .tryrow .seg{margin-left:auto;background:#e9e7e8}
+  /* 지도 카드 몸통: 왼쪽 = 지도 · 범례 · 설명, 오른쪽(좁으면 아래) = 판정 기준 · 다시 잰 것 */
+  .mapbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px 22px;align-items:start}
+  .mapcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .mapslot{display:flex;justify-content:center;min-width:0}
   .mapframe{position:relative;width:100%;max-width:480px;aspect-ratio:460/380;margin:0 auto}
   .mapframe svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
   .maplabs{position:absolute;inset:0;pointer-events:none}
@@ -222,16 +230,21 @@
   .pbtn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:700;
         cursor:pointer;background:#fff;color:var(--tx);border:1px solid var(--g4)}
   .pbtn.sel{background:var(--accsoft);color:var(--acctx);border-color:var(--acc)}
-  .bottom{border-top:1px solid var(--hair);padding-top:14px;display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-start}
-  .bottom.col{flex-direction:column;flex-wrap:nowrap;gap:10px;align-items:stretch}
-  .dial{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .bottom{border-top:1px solid var(--hair);padding-top:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
+  .bottom.col{gap:10px}
+  /* 판정 기준 다이얼: 반원(가운데 자리 이름) 옆에 세 자리 단추와 '예시 기준' 칩 */
+  .dial{display:flex;flex-direction:column;align-items:stretch;gap:8px}
   .dialhead{align-self:flex-start;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
   .dialhead b{font-weight:700}
-  .dialname{margin-top:-36px;font-size:18px;font-weight:700}
-  .lvls{display:flex;gap:4px;margin-top:8px}
+  .dialrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+  .dialarc{position:relative;flex:none;width:150px;height:92px}
+  .dialarc svg{display:block}
+  .dialname{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:18px;font-weight:700;line-height:1.2}
+  .dialctl{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+  .lvls{display:flex;gap:4px}
   .lvls button{min-height:34px;padding:0 14px;border-radius:999px;font-size:13px;cursor:pointer;background:#fff;border:1px solid var(--g4);font-weight:400}
   .lvls button.on{background:var(--accsolid);color:#fff;border-color:var(--accsolid);font-weight:700}
-  .rechk{flex:1 1 230px;min-width:0;display:flex;flex-direction:column;gap:10px}
+  .rechk{min-width:0;display:flex;flex-direction:column;gap:10px}
   .rechk .hd{font-size:13px;font-weight:700;color:var(--tx2)}
   .cg{display:flex;flex-direction:column;gap:6px}
   .cg .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px}
@@ -295,6 +308,7 @@
   .empty.amber{background:var(--ambsoft2)}
   .empty>b{font-size:16px;font-weight:700} .empty.amber>b{color:var(--amb)}
   .empty>span{font-size:14px}
+  .nlines{display:flex;flex-direction:column;gap:6px;font-size:14px}   /* 방 소음 카드의 관찰 문장들 */
   .thr{display:flex;flex-direction:column;gap:6px;font-size:14px}
   .thr>span{display:flex;gap:10px} .thr .mono{font-weight:500;min-width:34px}
   .editor{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:10px;background:var(--g1);font-size:13px}
@@ -323,6 +337,197 @@
   .linkbtn{border:0;background:none;color:var(--tx2);font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
   .card.wide{gap:14px;padding:18px 20px;box-shadow:none;border:1px solid var(--line)}
   .card.wide .ch h2{font-size:18px}
+
+  /* ── 한 화면 배치 (click 처럼) ────────────────────────────────
+     폭 1180px · 높이 560px 이상이면 body 를 창 높이로 고정하고 main 이 남은 높이를 채운다. 창이 내용의 최소 높이보다 낮으면
+     main 이 내용 높이를 지키므로(min-height:auto) 페이지가 그대로 스크롤된다 — 잘라 내거나 겹치지 않는다. 그보다 좁거나
+     낮은 창은 위의 기본 배치(스크롤).
+     높이 나누기(검사 도중 그래프가 뛰지 않게): 왼쪽 두 카드는 정해진 비율(1.36 : 1)로 나누고 — 글자 줄 수가 바뀌어도 서로의
+     높이를 빼앗지 않는다. 파형 높이는 창 높이로만 정한다. 카드 안 글자가 바뀌면 그 카드의 남는 칸(5축 막대 · 스펙트로그램)만
+     늘고 준다. 녹음 중에 바뀌는 글자(5축 머리의 '실시간' 칩)는 자리를 늘 비워 둔다. */
+  @media (min-width:1180px) and (min-height:560px){
+    html,body{height:100%}
+    body{min-height:0;display:flex;flex-direction:column}
+    header{flex:none}
+    .strip{height:3px}
+    /* 머리는 한 줄로 둔다(두 줄이 되면 그만큼 아래가 밀린다) — 자리가 모자라면 셋업 버튼 · 가운데 pill 의 글자가 안에서 두 줄로
+       접힌다. 두 줄이어도 머리 높이(50px)가 그대로이게 줄 간격을 좁힌다(영어 pill 이 두 줄이 되며 머리가 54px 로 커지던 것). */
+    .hrow{padding:3px 18px;min-height:46px;gap:8px 14px;flex-wrap:nowrap}
+    .hleft{gap:12px;min-width:auto}
+    .hright{gap:8px 12px;flex-wrap:nowrap;min-width:auto}
+    .dev .nm{max-width:360px}
+    /* body 의 overflow-wrap:anywhere 때문에 글자는 어디서든 접힐 수 있다 — 접혀도 되는 글자(pill · 셋업 상태)는 낱말 단위로만,
+       장치 이름 · 세션 시계 · 카운터는 접히지 않게 */
+    .hleft .dev,.stat,.stat *{white-space:nowrap;overflow-wrap:normal}
+    .hleft .dev{margin-right:0}      /* 왼쪽만 당긴다 — 오른쪽 음수 여백이 머리 왼쪽 묶음 밖으로 6px 삐져나왔다 */
+    .pill{min-height:36px;padding:2px 16px;gap:8px;font-size:14px;white-space:normal;overflow-wrap:normal;line-height:1.15;text-align:left;
+          font-variant-numeric:tabular-nums}     /* 녹음 중 초가 10Hz 로 바뀌어도 글자 폭이 그대로(줄바꿈이 깜빡이지 않게) */
+    .setupbtn{min-height:34px;padding:2px 12px}
+    .setupbtn .st{font-size:12px;white-space:normal;overflow-wrap:normal;line-height:1.15;text-align:left}
+    .chipbtn{min-height:30px}
+    .warn{white-space:normal;line-height:1.25}
+    .stat .cv b{font-size:24px}
+
+    main.demo{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);grid-template-rows:1fr;
+              gap:8px;padding:8px 10px;align-items:stretch}
+    /* 왼쪽 열: 두 카드를 정해진 비율로(flex-basis 0) — 한쪽 내용이 그 몫보다 커질 때만(좁은 창의 영어) 다른 쪽이 양보한다.
+       grid 의 fr 줄은 내용 크기를 비율대로 부풀려(최소 높이 계산) 쓸데없이 페이지가 스크롤되어 flex 로 나눈다. */
+    .leftcol{gap:8px}
+    .leftcol>#waveCard{flex:1.36 1 0}
+    .leftcol>#specCard{flex:1 1 0}
+    .card{padding:8px 13px 9px;gap:5px;border-radius:14px}
+    .ch{gap:2px 10px}
+    .ch h2{font-size:16px;line-height:1.3}
+    .ch .sub{font-size:12px;line-height:1.3}
+    .ch .meta{font-size:11.5px;line-height:1.3}
+    .cap{font-size:12.5px;line-height:1.45}
+    .note{font-size:11.5px;line-height:1.4}
+    /* 스펙트로그램 설명은 두 줄 자리를 늘 둔다 — 녹음 중(한 줄) ↔ 결과(대개 두 줄)로 바뀔 때 스펙트로그램 높이가 그대로 */
+    #specCap{min-height:2.9em}
+
+    /* 파형 · 스펙트로그램: 같은 왼쪽 56px · 오른쪽 92px (시간축 x 가 두 패널에서 같다). 파형 높이는 창 높이로만 정한다
+       (680 → 56px … 1080 → 120px) — 카드 안 글자 줄 수가 바뀌어도 그대로. 오른쪽 글자가 더 길면(영어) 그만큼만 커진다. */
+    .trow{grid-template-columns:56px minmax(0,1fr) 92px}
+    .trow.wave{flex:none;min-height:clamp(48px,calc(16vh - 53px),128px)}
+    .wplot{height:auto}
+    .tleft{font-size:11.5px}
+    .tright .ro span{font-size:11.5px}
+    .tright .ro b{font-size:19px}
+    .tright .lockmsg{font-size:11.5px;line-height:1.35}
+
+    /* 5축: 카드에서 남는 높이를 막대 줄이 받는다(최소 52px) */
+    .axpanel{flex:1 1 0;padding-top:6px;gap:4px}
+    /* 머리 두 줄 고정: 1줄 = 이름 + 상태 칩(칩이 없어도 칩 높이만큼 자리를 둔다), 2줄 = 설명. 녹음 시작 1초 뒤 '실시간' 칩이
+       생기거나 끝나며 '녹음 요약' 칩으로 바뀌어도 머리 높이가 그대로라 아래 그래프가 움직이지 않는다. */
+    .axhead{gap:1px 10px;min-height:0;align-items:center}
+    .axhead>b{order:0}
+    .axhead .chips{order:1;min-height:22px;align-items:center}
+    .axhead .note{order:2;flex:1 0 100%}
+    .axgrid{flex:1 1 auto;grid-template-rows:auto auto minmax(52px,1fr) auto minmax(14px,auto);column-gap:10px;row-gap:1px}
+    .axn{min-height:20px}
+    .axn b{font-size:13px}
+    .axs{line-height:1.25}
+    .axv{font-size:13px;line-height:1.5}
+    .axr{line-height:1.25}
+    /* 영어 설명 · 범위는 칸이 좁아 녹음 중(실시간 값의 설명 · '띠는 첫 검사 뒤')과 결과에서 한 줄 ↔ 두 줄로 바뀐다 — 두 줄 자리를 늘 둔다 */
+    html[lang="en"] .axs,html[lang="en"] .axr{min-height:2.5em}
+    .axleg{font-size:11px;line-height:1.3;gap:0 10px}
+    .chip{height:22px;font-size:11.5px}
+
+    .tools{gap:5px 8px}
+    /* 탭 · 듣기 단추는 한 줄에 서게 작게(영어에서 듣기 단추가 둘째 줄로 내려가 스펙트로그램이 38px 줄던 것) */
+    .seg{padding:3px}
+    .seg button{min-height:28px;padding:0 8px;font-size:12px;gap:5px}
+    .listen{min-height:30px;padding:0 10px;font-size:12px;gap:6px}
+    .trow.spec{flex:1 1 0;min-height:84px}
+    .splot{height:auto}
+    .yax{padding:2px 0}
+    /* 주파수 눈금: 스펙트로그램이 낮으면 5k · 1k · 200 을 빼서 글자끼리 겹치지 않게 */
+    .fax{container-type:size}
+    .foot{padding-top:4px}
+    #specLegend{display:inline-flex}      /* 15px 글자 줄 높이(23px)를 갖지 않게 — 아래 줄이 6px 줄어든다 */
+    .leg{font-size:11.5px;line-height:1.4}
+
+    .vstrip{padding:8px 10px;gap:6px;border-radius:10px}
+    .vrow{gap:4px 10px}
+    .vrow .sent{font-size:13px;line-height:1.42}
+    .tag{font-size:13px;padding:3px 10px}
+    .cta{min-height:34px;padding:0 12px;font-size:13px}
+    .tryrow{gap:4px 10px}
+    .tryrow .seg button{min-height:28px}
+    /* 지도 몸통: 왼쪽 지도(남는 폭) · 오른쪽 판정 기준(고정 폭). 지도는 칸 안에 들어가는 가장 큰 460:380 상자 */
+    .mapbody{flex:1 1 auto;grid-template-columns:minmax(0,1fr) clamp(244px,19.5vw,330px);grid-template-rows:1fr;align-items:stretch;gap:12px}
+    .mapcol{gap:6px}
+    .mapslot{flex:1 1 auto;min-height:210px;container-type:size;align-items:center}
+    .mapframe{width:min(100cqw,calc(100cqh * 460 / 380));max-width:none;margin:0}
+    .lab{font-size:clamp(11px,min(2.61cqw,3.16cqh),13px)}
+    .lab.ax{font-size:11px}
+    .lab.star,.lab.ttl{font-size:clamp(12px,min(2.83cqw,3.42cqh),14px)}
+    .mlegend{font-size:11.5px;gap:2px 10px;line-height:1.4}
+    .pairs{gap:6px}
+    .pbtn{min-height:34px;padding:0 12px;font-size:12.5px}
+    .bottom{border-top:0;padding-top:0;border-left:1px solid var(--hair);padding-left:14px;gap:10px}
+    .dial{gap:6px}
+    .dialrow{gap:6px 12px}
+    .dialarc{width:104px;height:64px}
+    .dialarc svg{width:104px;height:64px}
+    .dialname{font-size:14px;bottom:1px}
+    .dialctl{gap:6px}
+    .lvls button{min-height:28px;padding:0 9px;font-size:12.5px}
+    .rechk{gap:8px}
+    .rechk .hd{font-size:12px;line-height:1.45}
+    .cg{gap:4px}
+    .cg .h{font-size:12.5px}
+    .uchip{height:24px;padding:0 7px;font-size:11.5px}
+    .nrow{font-size:12px;line-height:1.42;gap:6px}
+    .nrow>i{margin-top:1px}
+    .steprow{padding:6px 10px;font-size:12.5px;gap:8px;line-height:1.4}
+    .steprow .num{min-width:40px;height:24px;font-size:12px}
+    .steprow .num.w{min-width:70px;font-size:11.5px}
+  }
+  /* 낮은 창(높이 760px 이하 — 1280x680 · 1366x700 · 1366x768): 간격 · 줄 간격만 더 좁힌다. 글자 크기는 그대로(최소 11px). */
+  @media (min-width:1180px) and (min-height:560px) and (max-height:760px){
+    main.demo{padding:6px 10px;gap:8px}
+    .leftcol{gap:6px}
+    .card{padding:6px 12px 7px;gap:4px}
+    .ch h2{font-size:15px}
+    .cap{line-height:1.36}
+    #specCap{min-height:2.72em}
+    .note{line-height:1.32}
+    .axpanel{padding-top:4px;gap:3px}
+    .axhead .chips{min-height:20px}
+    .chip{height:20px}
+    .axgrid{row-gap:0;grid-template-rows:auto auto minmax(48px,1fr) auto minmax(14px,auto)}
+    .axs{line-height:1.2}
+    .axr{line-height:1.2;min-height:2.4em}     /* 낮은 창은 칸이 좁아 범위가 대개 두 줄 — 두 줄 자리를 늘 둔다 */
+    html[lang="en"] .axs,html[lang="en"] .axr{min-height:2.4em}
+    /* 영어는 5축 글자가 길어 파형 카드 몫을 조금 늘린다(결과에서 카드가 몫을 넘어 스펙트로그램을 밀던 것) */
+    html[lang="en"] .leftcol>#waveCard{flex-grow:1.5}
+    .axleg{line-height:1.22}
+    .axv{line-height:1.4}
+    .seg{padding:2px}
+    .seg button{min-height:26px}
+    .listen{min-height:28px}
+    .trow.spec{min-height:80px}
+    .foot{padding-top:3px}
+    .vstrip{padding:6px 10px}
+    .vrow .sent{line-height:1.36}
+    .mapcol{gap:5px}
+    .mlegend{line-height:1.3}
+  }
+  @media (min-width:1180px) and (min-height:560px){
+    /* 셋업 화면 — 1366x768 이상에서 한 화면에 들어가게 간격만 줄인다(영어 포함) */
+    main.setup{flex:1 1 auto;width:100%;padding:8px 20px 10px;gap:8px}
+    .nlines{gap:4px;font-size:13px;line-height:1.45}
+    .linkbtn{min-height:24px}
+    .shead{gap:4px 14px;align-items:center}
+    .shead h1{font-size:21px}
+    .shead h1 span{font-size:14px}
+    .shead p{order:1;flex:1 1 320px;font-size:13px}
+    .shead .presets{order:2}
+    .scards{gap:12px}
+    .scard{padding:11px 16px 12px;gap:7px;border-radius:14px}
+    .scard h2{font-size:16px}
+    .scard .lead{font-size:13px;line-height:1.5}
+    .ubtn,.addbtn{min-height:34px;font-size:13px}
+    .imp{min-height:34px}
+    .rbox{padding:6px 12px;gap:1px}
+    .rbox span{font-size:13px;line-height:1.5}
+    .empty{padding:12px;gap:8px}
+    .empty>b{font-size:15px}
+    .empty>span{font-size:13px}
+    .thr{font-size:13px;gap:4px}
+    .card.wide{padding:9px 16px 11px;gap:7px}
+    .tiles{gap:8px}
+    .tile{padding:5px 12px;gap:0;line-height:1.32}
+    .tile b{font-size:14px}
+    .order{padding:6px 12px;font-size:13px}
+    .applyrow{padding-top:8px;gap:8px 20px}
+    .applyrow .sum b{font-size:16px}
+    .applyrow .sum span{font-size:13px}
+    .bigbtn{min-height:40px;padding:0 22px;font-size:15px}
+  }
+  @container (max-height:150px){ .fax span.minor{display:none} }
 
   #toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:90;display:none;background:#3a1d22;color:#ffdde2;
          font-size:14px;padding:10px 18px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:80vw}
@@ -366,7 +571,7 @@
   <div class="leftcol">
     <section class="card" id="waveCard" aria-label="실시간 파형">
       <div class="ch"><h2 data-i18n="tWave"></h2><span class="sub" data-i18n="sWave"></span><span class="meta" id="waveMeta"></span></div>
-      <div class="trow">
+      <div class="trow wave">
         <div class="tleft" id="waveLeft"></div>
         <div class="plot wplot"><canvas id="wave"></canvas><div class="wmsg" id="waveMsg" hidden></div></div>
         <div class="tright" id="waveRight"></div>
@@ -388,12 +593,16 @@
   </div>
   <section class="card mapcard" id="mapCard" aria-label="소리의 지도와 판정 기준">
     <div class="ch"><h2 data-i18n="tMap"></h2><span class="sub" id="mapSub"></span></div>
-    <div class="vstrip" id="vStrip"></div>
-    <div class="mapframe" id="mapFrame"><svg id="mapSvg" viewBox="0 0 460 380" role="img"></svg><div class="maplabs" id="mapLabs"></div></div>
-    <div class="mlegend" id="mapLegend"></div>
-    <div class="pairs" id="pairBtns" hidden></div>
-    <p class="cap" id="mapCap"></p>
-    <div class="bottom" id="mapBottom"></div>
+    <div class="mapbody">
+      <div class="mapcol">
+        <div class="vstrip" id="vStrip"></div>
+        <div class="mapslot"><div class="mapframe" id="mapFrame"><svg id="mapSvg" viewBox="0 0 460 380" role="img"></svg><div class="maplabs" id="mapLabs"></div></div></div>
+        <div class="mlegend" id="mapLegend"></div>
+        <div class="pairs" id="pairBtns" hidden></div>
+        <p class="cap" id="mapCap"></p>
+      </div>
+      <div class="bottom" id="mapBottom"></div>
+    </div>
   </section>
 </main>
 

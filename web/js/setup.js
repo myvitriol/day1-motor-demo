@@ -39,7 +39,8 @@ function importSel(role){
   const ex=(S.sources.examples||[]).filter(x=>x&&x.role===role), lib=role==="noise"?[]:(S.sources.library||[]);
   if(!ex.length&&!lib.length) return "";
   let h=`<select class="imp" data-role="${role}" aria-label="${esc(L("impPh"))}"><option value="">${esc(L("impPh"))}</option>`;
-  if(ex.length) h+=`<optgroup label="${esc(L("mEx"))}">`+ex.map(x=>`<option value="example:${esc(x.id)}">${esc(x.label||x.id)}${x.stored?" · "+esc(L("stored")):""}</option>`).join("")+`</optgroup>`;
+  /* 예시 이름은 입력 메뉴와 같게 파일 id + 설명(exTitle) — examples.json 의 F 번호는 셋업 칩의 F 번호와 다를 수 있다 */
+  if(ex.length) h+=`<optgroup label="${esc(L("mEx"))}">`+ex.map(x=>`<option value="example:${esc(x.id)}">${esc(exTitle(x))}</option>`).join("")+`</optgroup>`;
   if(lib.length) h+=`<optgroup label="${esc(L("mLib"))}">`+lib.map(x=>`<option value="library:${esc(x.id)}">${esc(x.label||x.name||x.id)}</option>`).join("")+`</optgroup>`;
   return h+`</select>`;
 }
@@ -49,18 +50,21 @@ function card(num,title,badge,lead,inner,cls){
 }
 const badgeH=(tx,tone)=>`<span class="badge ${tone}">${esc(tx)}</span>`;
 
-/* 1 방 소음 */
+/* 1 방 소음 — 그림은 340×116(소음 곡선 칸 96 + 아래 눈금 글자). 한 화면 배치에서 셋업 화면이 낮아지게 예전(140)보다 납작하다.
+   글자 크기(viewBox 단위)는 그대로라 화면에서 작아지지 않는다. */
+const NZ_W=340, NZ_H=96, NZ_VB=116;
+function noiseAxis(){ return `<text x="0" y="${NZ_VB-4}" font-size="12" fill="#625f62">${esc(L("lowF"))}</text><text x="${NZ_W}" y="${NZ_VB-4}" font-size="12" fill="#625f62" text-anchor="end">${esc(L("highF"))}</text>`; }
 function noiseSvg(n){
   const p=(n.profile||[]).map(Number).filter(fin);
-  const ax=`<text x="0" y="136" font-size="12" fill="#625f62">${esc(L("lowF"))}</text><text x="340" y="136" font-size="12" fill="#625f62" text-anchor="end">${esc(L("highF"))}</text>`;
-  if(p.length<2) return `<svg viewBox="0 0 340 140" role="img" aria-label="${esc(L("noiseAria"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="339" height="119" rx="8" fill="#f7f6f7" stroke="#d6d4d5"/>`+
-    `<text x="170" y="64" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("noiseLevel")(nf(n.level_db,0)))}</text>${ax}</svg>`;
-  const W=340, H=120, mn=Math.min(...p), mx=Math.max(...p), lo=mn-3, hi=mx+3;
+  const ax=noiseAxis();
+  if(p.length<2) return `<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAria"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5"/>`+
+    `<text x="${NZ_W/2}" y="${NZ_H/2+4}" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("noiseLevel")(nf(n.level_db,0)))}</text>${ax}</svg>`;
+  const W=NZ_W, H=NZ_H, mn=Math.min(...p), mx=Math.max(...p), lo=mn-3, hi=mx+3;
   const X=i=>i/(p.length-1)*W, Y=v=>H-4-(v-lo)/(hi-lo)*(H-22);
   const srt=[...p].sort((a,b)=>a-b), med=srt[srt.length>>1];
   let wEnd=-1; for(let i=0;i<p.length/2;i++) if(p[i]>=med+6) wEnd=i;
   let bStart=p.length; for(let i=p.length-1;i>=p.length/2;i--){ if(p[i]<=med-3) bStart=i; else break; }
-  let h=`<svg viewBox="0 0 340 140" role="img" aria-label="${esc(L("noiseAria"))}" style="width:100%;height:auto">`;
+  let h=`<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAria"))}" style="width:100%;height:auto">`;
   if(wEnd>=0) h+=`<rect x="0" y="0" width="${X(wEnd+0.5).toFixed(1)}" height="${H}" fill="#f6f1ea"/>`;
   if(bStart<p.length) h+=`<rect x="${X(bStart-0.5).toFixed(1)}" y="0" width="${(W-X(bStart-0.5)).toFixed(1)}" height="${H}" fill="#eef3f9"/>`;
   const line=p.map((v,i)=>(i?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1)).join("");
@@ -71,7 +75,7 @@ function noiseSvg(n){
     const anc=x<28?"start":x>W-28?"end":"middle", tx=x<28?Math.max(2,x-4):x>W-28?Math.min(W-2,x+4):x;
     h+=`<text x="${tx.toFixed(1)}" y="${y.toFixed(1)}" font-size="11" font-weight="700" fill="#333132" text-anchor="${anc}">${esc(fmtHz(+pk.hz))}</text>`;
   }
-  if(wEnd>=0) h+=`<text x="8" y="112" font-size="11" fill="#7a5a2a">${esc(L("zoneLess"))}</text>`;
+  if(wEnd>=0) h+=`<text x="8" y="${H-8}" font-size="11" fill="#7a5a2a">${esc(L("zoneLess"))}</text>`;
   if(bStart<p.length) h+=`<text x="332" y="16" font-size="11" fill="#2a527a" text-anchor="end">${esc(L("zoneGood"))}</text>`;
   return h+ax+`</svg>`;
 }
@@ -96,14 +100,13 @@ function noiseLines(n){
   }
   if(fin(ov)) out.push(`<span>${esc(L("nOver")(nf(ov,0),ov>=10?"ok":ov>=6?"tight":"low"))}</span>`);
   if(!out.length&&fin(n.level_db)) out.push(`<span>${esc(L("noiseLevel")(nf(n.level_db,0)))}</span>`);
-  return `<div style="display:flex;flex-direction:column;gap:6px;font-size:14px">${out.join("")}</div>`;
+  return `<div class="nlines">${out.join("")}</div>`;      /* 크기 · 간격은 index.html .nlines (한 화면 배치에서 좁힌다) */
 }
 function noiseCard(sp){
   const n=sp.noise||{}, done=!!n.done;
   let inner;
-  if(!done) inner=`<svg viewBox="0 0 340 140" role="img" aria-label="${esc(L("noiseAriaNone"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="339" height="119" rx="8" fill="#f7f6f7" stroke="#d6d4d5" stroke-dasharray="5 5"/>`+
-    `<text x="170" y="64" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("notMeasured"))}</text><text x="0" y="136" font-size="12" fill="#625f62">${esc(L("lowF"))}</text>`+
-    `<text x="340" y="136" font-size="12" fill="#625f62" text-anchor="end">${esc(L("highF"))}</text></svg>`+
+  if(!done) inner=`<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAriaNone"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5" stroke-dasharray="5 5"/>`+
+    `<text x="${NZ_W/2}" y="${NZ_H/2+4}" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("notMeasured"))}</text>${noiseAxis()}</svg>`+
     `<span style="font-size:14px">${esc(L("noiseWhy"))}</span><div class="wrap6" style="margin-top:auto">${recBtn("noise",L("recNoise")(nf(noiseS(),0)),true)}${importSel("noise")}</div>`;
   else inner=noiseSvg(n)+noiseLines(n)+`<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("reNoise")(nf(noiseS(),0)),false,!capFor("noise"))}</div>`;
   return card(1,L("cNoise"),done?badgeH(L("bDone"),"done"):badgeH(L("bNotYet"),"amber"),L("leadNoise")(nf(noiseS(),0)),inner,"");

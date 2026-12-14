@@ -319,7 +319,7 @@ function paintHeader(){
   else if(d.kind==="none"){ nm=L("devNone"); sub=L("devPick"); }
   else if(d.kind==="file"){
     const src=devSrc(d)||S.curSrc;
-    nm=d.label||srcLabel(src)||baseName(d.name)||L("fileSrc");
+    nm=srcLabel(src)||d.label||baseName(d.name)||L("fileSrc");     /* 예시면 파일 id + 설명(서버 label 은 N7 · F2 같은 번호) */
     sub=(src&&src.kind==="library"?L("subLib"):L("subEx"))(khz(d))+(d.ended||(S.st&&S.st.src_ended)?L("subEnded"):"");
   }else{ nm=d.label||d.name||L("mic"); sub=L("subMic")(khz(d)); }
   $("devName").textContent=nm; $("devSub").textContent=sub;
@@ -345,12 +345,59 @@ function devSrc(d){
   if(d.src&&typeof d.src==="object") return d.src;
   return {kind:d.src||"file", id:d.id!=null?String(d.id):null, url:d.url||null};
 }
+/* 출처 이름 — 예시 파일은 파일 id + 짧은 설명(exTitle), 외부 녹음은 서버가 준 이름(L01 …) */
 function srcLabel(src){
   if(!src) return null;
-  const list=src.kind==="library"?(S.sources.library||[]):(S.sources.examples||[]);
-  for(const x of list) if(x&&String(x.id)===String(src.id)) return x.label||x.name||String(x.id);
+  const lib=src.kind==="library", list=lib?(S.sources.library||[]):(S.sources.examples||[]);
+  for(const x of list) if(x&&String(x.id)===String(src.id)) return lib?(x.label||x.name||String(x.id)):exTitle(x);
   return null;
 }
+/* 예시 파일 이름 = 파일 id + 짧은 설명(정상 · 불량 · 종류 · 보관품). examples.json 의 label(N1 · F2 …)은 쓰지 않는다 —
+   셋업 예시 묶음마다 F 번호가 달라 메뉴의 'F2' 가 셋업의 'F2' 와 다른 파일일 수 있다(셋업 칩 이름은 그대로 N1 · F1 …).
+   종류는 examples.json(예시 원장, /assets/examples/)의 kind 코드(tick · tone · hiss · stored · faint · normal · room)다.
+   서버는 역할(noise · normal · fault)만 보내므로 페이지가 원장을 한 번 읽는다. 원장을 못 읽으면(옛 설치 · fixture) 서버가 준
+   kind, 그다음 파일 id 의 꼬리(fault_tick → tick)에서 읽는다. */
+const EX_KINDS=["tick","tone","hiss","stored","faint"];
+const KIND_KEY={tick:"kind_tick",tone:"kind_tone",hiss:"kind_hiss",stored:"kind_stored",faint:"kind_faint"};
+let EX_MAN=null;                       /* id → {kind, stored} — loadExManifest 가 채운다 */
+function loadExManifest(){
+  if(EX_MAN!==null||typeof fetch!=="function") return;
+  EX_MAN={};
+  fetch("assets/examples/examples.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{
+    if(!j||!Array.isArray(j.items)) return;
+    const m={};
+    for(const it of j.items) if(it&&it.id!=null) m[String(it.id)]={kind:String(it.kind||"").toLowerCase(),stored:it.stored===true};
+    EX_MAN=m;
+    /* 이미 그려진 이름(머리 · 열린 메뉴 · 셋업의 '예시에서 추가')만 다시 — 이름표일 뿐이라 실패해도 조용히 둔다 */
+    try{ paintHeader(); }catch(_){}
+    try{ if(!$("srcMenu").hidden) buildSrcMenu(); }catch(_){}
+    try{ if(document.body.dataset.view==="setup") renderSetup(); }catch(_){}
+  }).catch(()=>{});
+}
+function exKind(x){
+  if(!x) return null;
+  const role=String(x.role||"").toLowerCase(), k=String(x.kind||"").toLowerCase();
+  const man=EX_MAN&&x.id!=null?EX_MAN[String(x.id)]:null, mk=man?man.kind:"";
+  if(EX_KINDS.indexOf(mk)>=0) return mk;
+  if(mk==="room"||mk==="noise") return "noise";
+  if(mk==="normal") return "normal";
+  if(EX_KINDS.indexOf(k)>=0) return k;
+  if(role==="noise"||role==="room"||k==="noise"||k==="room") return "noise";
+  if(role.indexOf("normal")===0||k==="normal") return "normal";
+  const m=/^(?:fault|stored)_([a-z]+)/i.exec(String(x.id||"")), tail=m?m[1].toLowerCase():null;
+  if(tail&&EX_KINDS.indexOf(tail)>=0) return tail;
+  return role.indexOf("fault")===0||role==="stored"||k==="fault"?"fault":null;
+}
+function exTag(x){
+  const kd=exKind(x), parts=[];
+  if(kd==="noise") parts.push(L("roleNoise"));
+  else if(kd==="normal") parts.push(L("roleN"));
+  else if(kd){ parts.push(L("roleF")); if(KIND_KEY[kd]) parts.push(L(KIND_KEY[kd])); }
+  const man=EX_MAN&&x&&x.id!=null?EX_MAN[String(x.id)]:null;
+  if(x&&(x.stored||(man&&man.stored))&&kd!=="stored"&&parts.indexOf(L("stored"))<0) parts.push(L("stored"));
+  return parts.join(" · ");
+}
+function exTitle(x){ if(!x) return null; const t=exTag(x); return String(x.id)+(t?" · "+t:""); }
 function paintWarn(st){
   const bad=[];
   if(st.slicer_alive===false) bad.push(L("wSlice"));
@@ -381,9 +428,10 @@ function buildSrcMenu(){
   if(!ex.length) h+=`<div class="none">${esc(L("mNoEx"))}</div>`;
   for(const x of ex){
     const on=d.kind==="file"&&src&&src.kind==="example"&&String(src.id)===String(x.id);
-    const rt=ROLE_TAG[x.role]||["",null];
-    h+=`<button class="mi" data-act="src" data-kind="example" data-id="${esc(x.id)}"><span class="ck">${on?"✓":""}</span>${esc(x.label||x.id)}`+
-       (rt[1]?`<span class="rt ${rt[0]}">${esc(L(rt[1]))}${x.stored?" · "+esc(L("stored")):""}</span>`:"")+`</button>`;
+    const rt=ROLE_TAG[x.role]||["",null], tg=exTag(x);
+    /* 'normal_07 · 정상' · 'fault_tick · 불량 · 탁탁 · 보관품' — 설명은 역할 색(정상 파랑 · 불량 주황) */
+    h+=`<button class="mi" data-act="src" data-kind="example" data-id="${esc(x.id)}"><span class="ck">${on?"✓":""}</span><span class="fid">${esc(x.id)}</span>`+
+       (tg?`<span class="tg ${rt[0]}">· ${esc(tg)}</span>`:"")+`</button>`;
   }
   const lib=S.sources.library||[];
   h+=`<div class="sep"></div><div class="mh">${esc(L("mLib"))}</div>`;
@@ -507,7 +555,7 @@ H.device=function(m){
   if(m.standby){ S.paused=true; S.phase="standby"; }
   /* 입력을 못 바꿨으면 서버는 오류 바로 뒤에 지금 입력을 다시 알린다 — '입력 전환' 토스트로 그 이유를 덮지 않는다 */
   const failed=S.swFailAt&&Date.now()-S.swFailAt<2000; S.swFailAt=0;
-  if(m.device&&!failed) toast(L("inputSw")(S.device.kind==="file"?(S.device.label||srcLabel(S.curSrc)||L("fileSrc")):(S.device.label||S.device.name||"")));
+  if(m.device&&!failed) toast(L("inputSw")(S.device.kind==="file"?(srcLabel(S.curSrc)||S.device.label||L("fileSrc")):(S.device.label||S.device.name||"")));
   renderAll();
 };
 H.error=function(m){ console.warn("[server]", m.code, m.msg); if(m.code==="input_switch_failed") S.swFailAt=Date.now(); toast(errText(m.code)); };
@@ -555,6 +603,7 @@ function boot(){
   CW=reg("wave",()=>{ if(liveView()) drawLiveWave(); else drawStaticWave(0); });
   CS=reg("spec",()=>{ if(liveView()) drawLiveSpec(); else drawStaticSpec(); });
   applyLang();
+  loadExManifest();
   addEventListener("resize",()=>{ for(const k in CV){ fit(CV[k]); CV[k].draw&&CV[k].draw(); } });
   requestAnimationFrame(frame);
   if(S.fixture){
