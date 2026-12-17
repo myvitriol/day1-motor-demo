@@ -7,6 +7,9 @@ a +6 dB 3–7 kHz boost, clipping, silence, a short take, a too-quiet take, a ta
 a run cut in after its start (passes the check, too short once aligned).
 Copies of one take stand for 'the same file imported again' (distinct-motor gate, one vote in the reference,
 variants exclusion). Digital silence and a 2 s take stand for room-noise takes that fail their check.
+The pair listening (most similar / most different pair) is checked on both maps: MDS (1-4 normals, faults only)
+and polar (5 or more normals, the range verdict). No recording is ever marked 'stored': the field stays in the
+result shape and is always false.
 """
 import importlib
 import importlib.util
@@ -42,6 +45,7 @@ eng_mod = importlib.import_module("app.engine")
 dsp = importlib.import_module("app.engine.dsp")
 scoring = importlib.import_module("app.engine.scoring")
 features = importlib.import_module("app.engine.features")
+reference = importlib.import_module("app.engine.reference")
 Engine = eng_mod.Engine
 
 SR = int(C.SR)
@@ -190,18 +194,18 @@ _tick_clean = motor(201)
 F = {"tick": keep_level(motor(201, extra=impacts()), _tick_clean),
      "tone": motor(202, extra=tone()),
      "hiss": boost(motor(203)),
-     "stored": motor(204, gain_db=4.0, extra=impacts(amp=0.15)),
+     "loud": motor(204, gain_db=4.0, extra=impacts(amp=0.15)),          # a louder motor with rough impacts
      "faint": motor(205, extra=tone(amp=0.0008))}
-LAB = {"tick": "F1", "tone": "F2", "hiss": "F3", "stored": "F4", "faint": "F5"}
-INTENDED = {"tick": "perc", "tone": "tone", "hiss": "sharp", "stored": "loud"}
+LAB = {"tick": "F1", "tone": "F2", "hiss": "F3", "loud": "F4", "faint": "F5"}
+INTENDED = {"tick": "perc", "tone": "tone", "hiss": "sharp", "loud": "loud"}
 
 
 def nrecs(labels):
     return [(f"R_{lab}", lab, N[lab], {}) for lab in labels]
 
 
-def frecs(kinds, stored=()):
-    return [(f"R_{LAB[k]}", LAB[k], F[k], {"stored": k in stored}) for k in kinds]
+def frecs(kinds):
+    return [(f"R_{LAB[k]}", LAB[k], F[k], {}) for k in kinds]
 
 
 SIX = [f"N{i}" for i in range(1, 7)]
@@ -314,8 +318,8 @@ def states_and_proposal():
     info4 = ENG.apply(NOISE, nrecs(SIX[:4]), [])
     info5 = ENG.apply(NOISE, nrecs(SIX[:5]), [])
     check("normals 4 -> 5 crosses into the verdict state", info4["state"] == "diff" and info5["state"] == "s1n")
-    info = ENG.apply(NOISE, [], frecs(["tick", "tone", "hiss", "faint"], stored=("tick",)))
-    r = ENG.analyse("R_F4", "F4", F["stored"], PRE, role="fault")
+    info = ENG.apply(NOISE, [], frecs(["tick", "tone", "hiss", "faint"]))
+    r = ENG.analyse("R_F4", "F4", F["loud"], PRE, role="fault")
     check("state s1f (faults only): verdict locked, MDS map, axes against today's takes without dashed lines",
           info["state"] == "s1f" and r["verdict"]["kind"] == "locked" and r["map"]["mode"] == "mds"
           and r["map"]["pairs"] is not None and r["nearest"]["normal"] is None
@@ -327,7 +331,7 @@ def states_and_proposal():
     check("state s1n: verdict in for a held-out normal, proposal no_faults",
           info["state"] == "s1n" and info["proposal"] == {"pos": None, "reason": "no_faults"}
           and r["verdict"]["kind"] == "in", f"s {r['verdict']['s']}")
-    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "tone", "stored", "faint"], stored=("tick", "stored")))
+    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "tone", "loud", "faint"]))
     s_n = [n["s"] for n in info["normals"]]
     s_f = [f["s"] for f in info["faults"]]
     pos = info["proposal"]["pos"]
@@ -338,9 +342,16 @@ def states_and_proposal():
         ok_rule = pos == best and info["proposal"]["reason"] == "ok"
     check("state s2: proposal keeps every normal inside and splits the most samples (tie -> looser)",
           info["state"] == "s2" and ok_rule, f"proposal {info['proposal']} normals {s_n} faults {s_f}")
-    check("stored flag travels to the fault list and the map",
-          [f["stored"] for f in info["faults"]] == [True, False, True, False]
-          and any(p["stored"] for p in info["map"]["points"]))
+    marked = [(rid, lab, a, {"stored": True}) for rid, lab, a, _m in frecs(["tick", "tone", "loud", "faint"])]
+    info_m = ENG.apply(NOISE, nrecs(SIX), marked)
+    r_m = ENG.analyse("T_mark", "M07", N["N7"], PRE)
+    check("nothing marks a recording 'stored': the field stays in the fault list and on the map, always false "
+          "(even when a caller passes meta stored)",
+          [f["stored"] for f in info["faults"]] == [False] * 4 and [f["stored"] for f in info_m["faults"]] == [False] * 4
+          and len(info_m["map"]["points"]) == 10 and all(p["stored"] is False for p in info_m["map"]["points"])
+          and all(p["stored"] is False for p in r_m["map"]["points"])
+          and [f["s"] for f in info_m["faults"]] == s_f and info_m["proposal"] == info["proposal"],
+          f"faults {[f['stored'] for f in info_m['faults']]} points {sorted({p['stored'] for p in info_m['map']['points']})}")
     info = ENG.apply(NOISE, nrecs(SIX[:5]) + [("R_out", "N6", F["hiss"], {})], frecs(["tick"]))
     check("proposal 'none' when no dial position keeps every normal inside",
           info["proposal"] == {"pos": None, "reason": "none"}, f"{info['proposal']} {[n['s'] for n in info['normals']]}")
@@ -425,7 +436,7 @@ def duplicate_normals_once():
     recording stands for the motor; the copies are listed (used = false, dup_of, check still ok) and change
     no number (r86 round 2: five extra copies of one normal moved U and turned three 'out' into hold 'align')."""
     info6 = ENG.apply(NOISE, nrecs(SIX), [])
-    base = {k: ENG.analyse(f"T_k3a_{k}", k, F[k], PRE)["verdict"] for k in ("tick", "hiss", "stored")}
+    base = {k: ENG.analyse(f"T_k3a_{k}", k, F[k], PRE)["verdict"] for k in ("tick", "hiss", "loud")}
     six = [(rid, lab, a, {"motor": "file:n2"} if lab == "N2" else m) for rid, lab, a, m in nrecs(SIX)]
     copies = [(f"R_N2c{i}", f"C{i}", N["N2"], {"motor": "file:n2"}) for i in range(4)] + [("R_N2d", "C9", N["N2"], {})]
     info = ENG.apply(NOISE, six + copies, [])
@@ -440,7 +451,7 @@ def duplicate_normals_once():
           f"state {info['state']} n_normal {info['n_normal']} n_motor {info['n_motor']} "
           f"used s {[n['s'] for n in used]} vs {[n['s'] for n in info6['normals']]} "
           f"copies {[(c['id'], c['used'], c['dup_of'], c['check']['ok']) for c in cps]}")
-    now = {k: ENG.analyse(f"T_k3b_{k}", k, F[k], PRE)["verdict"] for k in ("tick", "hiss", "stored")}
+    now = {k: ENG.analyse(f"T_k3b_{k}", k, F[k], PRE)["verdict"] for k in ("tick", "hiss", "loud")}
     check("repeated copies of one normal change no verdict, score or unit U",
           all(now[k]["kind"] == base[k]["kind"] == "out" and now[k]["s"] == base[k]["s"]
               and now[k]["U"] == base[k]["U"] for k in now),
@@ -559,7 +570,7 @@ def mds_pairs_exclusion():
     """On the MDS map the take is never paired with a recording it was not compared with: exclude_ids (a setup
     copy of the same source that is not identical audio) are skipped like same-motor pairs (r86 round 2: the
     excluded copy of fault_hiss was named the most similar pair with the take)."""
-    ENG.apply(NOISE, [], frecs(["tick", "tone", "hiss", "faint", "stored"]))
+    ENG.apply(NOISE, [], frecs(["tick", "tone", "hiss", "faint", "loud"]))
     cut = 0.27
     y = F["hiss"][int(cut * SR):]
     r0 = ENG.analyse("T_pp", "M50", y, PRE - cut)
@@ -570,6 +581,81 @@ def mds_pairs_exclusion():
     check("with exclude_ids the excluded sample is never paired with the take (near or far) nor its nearest fault",
           p1 is not None and all(set(p1[k]) != {"T_px", "R_F3"} for k in ("near", "far"))
           and r1["nearest"]["fault"] not in (None, "R_F3"), f"{p1} nearest {r1['nearest']['fault']}")
+
+
+def polar_pairs():
+    """Pair listening survives the step into the range verdict (5 or more normals, polar map): map.pairs names the
+    most similar and the most different pair among the applied recordings and the take — the same recordings,
+    distance (fixed scale a0) and exclusions as on the MDS map: never the same motor, never a recording the take
+    was not compared with. apply() reports the pairs of the applied set, analyse() adds the take."""
+    kinds = ["tick", "tone", "loud", "faint"]
+    info4 = ENG.apply(NOISE, nrecs(SIX[:4]), frecs(kinds))                # 4 normals: MDS map
+    info = ENG.apply(NOISE, nrecs(SIX), frecs(kinds))                     # 6 normals: polar map
+    applied = [f"R_{lab}" for lab in SIX] + [f"R_{LAB[k]}" for k in kinds]
+    pa = info["map"]["pairs"]
+
+    def two(pr, allowed):
+        return pr is not None and all(len(pr[k]) == 2 and len(set(pr[k])) == 2 and set(pr[k]) <= set(allowed)
+                                      for k in ("near", "far"))
+
+    # the same pairs computed here from the applied tables: plain q with the fixed scale over the common segments
+    recs = ENG.ref.normals + ENG.ref.faults
+    a0 = scoring.fixed_scale(int(C.ENG_NBANDS) + 1, C.SCALE_FLOOR_DB, C.SCALE_FLOOR_IMPACT_DB)
+    dist = {}
+    for i in range(len(recs)):
+        for j in range(i + 1, len(recs)):
+            S = min(len(recs[i].L), len(recs[j].L))
+            r0 = 0 if (recs[i].mode == "quiet" and recs[j].mode == "quiet") else 1
+            dist[(recs[i].id, recs[j].id)] = scoring.q_pair(recs[i].L[r0:S], recs[j].L[r0:S], a0, C.BLOCK_LAMBDA,
+                                                           C.BLOCK_SEGS, C.BLOCK_BANDS)
+    want_near, want_far = set(min(dist, key=dist.get)), set(max(dist, key=dist.get))
+    check("apply() in the verdict state (polar map) reports the most similar / most different pair of the applied set",
+          info4["map"]["mode"] == "mds" and info4["map"]["pairs"] is not None
+          and info["state"] == "s2" and info["map"]["mode"] == "polar" and two(pa, applied)
+          and [r.id for r in recs] == applied and set(pa["near"]) == want_near and set(pa["far"]) == want_far,
+          f"pairs {pa} expected near {sorted(want_near)} far {sorted(want_far)}")
+    r = ENG.analyse("T_pp1", "M07", N["N7"], PRE)
+    check("analyse() in the verdict state reports pairs over the applied recordings and the take, next to the verdict",
+          r["map"]["mode"] == "polar" and r["verdict"]["kind"] == "in" and two(r["map"]["pairs"], applied + ["T_pp1"])
+          and set(r["map"]) == {"mode", "rings", "points", "self", "pairs"} and jsonable(r["map"]),
+          f"{r['map']['pairs']}")
+    r = ENG.analyse("R_N3", "N3", N["N3"], PRE, role="normal")
+    check("re-analysing an applied recording under its own id gives the pairs of the applied set",
+          r["map"]["pairs"] == pa, f"{r['map']['pairs']} vs {pa}")
+    r = ENG.analyse("T_pp2", "M11", motor(331, scale=10 ** (-10 / 20)), PRE)      # further than any applied pair
+    pr = r["map"]["pairs"]
+    check("a take that is far from everything (10 dB quieter) is one end of the most different pair",
+          r["verdict"]["kind"] == "out" and two(pr, applied + ["T_pp2"]) and "T_pp2" in pr["far"]
+          and set(pr["near"]) == want_near, f"kind {r['verdict']['kind']}/{r['verdict']['hold']} {pr}")
+    x = (N["N3"] * 1.02).astype(np.float32)                   # an applied normal at +0.17 dB: not identical audio
+    p0 = ENG.analyse("T_pp3", "M12", x, PRE)["map"]["pairs"]
+    p1 = ENG.analyse("T_pp4", "M12", x, PRE, exclude_ids=("R_N3",))["map"]["pairs"]
+    p2 = ENG.analyse("T_pp5", "M13", N["N3"], PRE)["map"]["pairs"]          # identical audio = the same motor
+    check("polar map: without exclude_ids the near-copy of an applied normal is the most similar pair (the case is real)",
+          p0 is not None and set(p0["near"]) == {"T_pp3", "R_N3"}, str(p0))
+    check("polar map: with exclude_ids the excluded recording is never paired with the take (near or far)",
+          two(p1, applied + ["T_pp4"]) and all(set(p1[k]) != {"T_pp4", "R_N3"} for k in ("near", "far")), str(p1))
+    check("polar map: the same motor (identical audio under a new id and label) is never paired with its applied copy",
+          two(p2, applied + ["T_pp5"]) and all(set(p2[k]) != {"T_pp5", "R_N3"} for k in ("near", "far")), str(p2))
+    r = ENG.analyse("T_pp6", "sil", np.zeros(int(DUR * SR), np.float32), PRE)
+    pr = r["map"]["pairs"]
+    check("a held take (silence) keeps the pair listening: the pairs are still reported, the take takes part as on "
+          "the MDS map",
+          r["verdict"]["kind"] == "hold" and r["map"]["mode"] == "polar" and r["map"]["self"]["r"] is None
+          and two(pr, applied + ["T_pp6"]) and set(pr["near"]) == want_near,
+          f"hold {r['verdict']['hold']} pairs {pr}")
+    v = ENG.variants("T_pp1", N["N7"], PRE)
+    check("the sensitivity ladder is unchanged by the pairs (3 steps, JSON-safe)",
+          len(v["ladder"]) == len(C.INJECT_DB) and jsonable(v))
+    info5 = ENG.apply(NOISE, nrecs(SIX[:5]), [])
+    six = [(rid, lab, a, {"motor": "file:n2"} if lab == "N2" else m) for rid, lab, a, m in nrecs(SIX)]
+    copies = [(f"R_N2c{i}", f"C{i}", N["N2"], {"motor": "file:n2"}) for i in range(3)]
+    info_c = ENG.apply(NOISE, six + copies, frecs(["tick"]) + [("R_badf", "F9", np.zeros(int(DUR * SR), np.float32), {})])
+    pc = info_c["map"]["pairs"]
+    check("normals only (s1n) has pairs too; copies of a motor and unusable samples are never part of a pair",
+          info5["state"] == "s1n" and two(info5["map"]["pairs"], [f"R_{lab}" for lab in SIX[:5]])
+          and info_c["state"] == "s2" and two(pc, [f"R_{lab}" for lab in SIX] + ["R_F1"]),
+          f"s1n {info5['map']['pairs']} with copies {pc}")
 
 
 def faults_raise_axes():
@@ -639,7 +725,7 @@ def map_placement():
     check("no raised axis -> no direction", deg is None and d is False)
     deg, d = scoring.polar_dir([0.0, 0.0, -6.0, 0.0, 0.0], mz, axes, C.MAP_AXIS_DEG, nbr, C.MAP_TILT_MAX_DEG)
     check("a large negative z does not give a direction (raised = upward only)", deg is None and d is False)
-    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "tone", "stored", "faint"]))
+    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "tone", "loud", "faint"]))
     pts = info["map"]["points"]
     inside = [p for p in pts if p["r"] is not None and p["r"] <= STRICT]
     angs = sorted(p["deg"] % 360 for p in inside)
@@ -665,7 +751,7 @@ def map_placement():
 def mds_stability():
     kinds = ["tick", "tone", "hiss", "faint"]
     i4 = ENG.apply(NOISE, [], frecs(kinds))
-    i5 = ENG.apply(NOISE, [], frecs(kinds + ["stored"]))
+    i5 = ENG.apply(NOISE, [], frecs(kinds + ["loud"]))
     L4 = {p["id"]: np.array([p["x"], p["y"]]) for p in i4["map"]["points"]}
     L5 = {p["id"]: np.array([p["x"], p["y"]]) for p in i5["map"]["points"]}
     ids = list(L4)
@@ -786,7 +872,7 @@ def inject_origin():
 
 
 def schema_and_json():
-    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "stored"], stored=("stored",)))
+    info = ENG.apply(NOISE, nrecs(SIX), frecs(["tick", "loud"]))
     r = ENG.analyse("T_js", "M11", F["hiss"], PRE)
     check("analyse result has exactly the ARCH section 5 top-level fields",
           list(r) == ["rec", "state", "verdict", "axes", "map", "diff", "box", "nearest", "level", "disp"])
@@ -866,7 +952,8 @@ def main():
     t = time.perf_counter()
     for fn in (t0_detection, checks_and_holds, self_exclusion, states_and_proposal, distinct_motor_gate,
                proposal_reasons, duplicate_normals_once, short_normal_after_alignment, unusable_fault_samples,
-               failed_noise_not_used, mds_pairs_exclusion, faults_raise_axes, one_sided_margins, map_placement,
+               failed_noise_not_used, mds_pairs_exclusion, polar_pairs, faults_raise_axes, one_sided_margins,
+               map_placement,
                mds_stability, variants_ladder, variants_exclusion, ab_audio_pattern, inject_band_only,
                inject_origin, schema_and_json, never_raises, performance):
         group(fn)

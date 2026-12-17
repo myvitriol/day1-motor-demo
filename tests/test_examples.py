@@ -5,6 +5,8 @@ usage (repo root에서):  python tests/test_examples.py [--keep]        exit cod
 데모 세트와 selftest 세트(다른 seed)를 임시 폴더에 실제 명령줄로 만든 뒤 확인한다:
 형식(48 kHz mono 16-bit, 길이) · 레벨(정상 peak -6 dBFS 근처, clipping 없음, 방 소음 약 21 dB 아래) · 결정성(같은 seed = 같은 바이트) ·
 조용한 머리와 시작 trigger 여유 · rpm 계단이 manifest 의 시각에 실제로 있는지 · 불량마다 의도한 물리 성질 · manifest · --verify.
+manifest 에서는 소리 종류(kind) · 조용한 머리 여부(quiet_head — 화면이 '고르자마자 시작'을 정할 때 읽는다) · 어떤 예시 · 묶음에도
+표시(stored)가 달리지 않는 것까지 본다.
 측정은 여기서 따로 짠 단순 numpy 로 한다(app/engine 이나 생성기 함수를 쓰지 않는다 — 독립 확인).
 출력은 영어, 확인 하나에 한 줄.
 """
@@ -39,9 +41,13 @@ SR = int(C.SR)
 MOTOR_S = float(C.REC_PRE_S) + float(C.REC_S)     # 13.0 s
 NOISE_S = float(C.NOISE_S)                        # 10.0 s
 IDS = (["room_noise"] + [f"normal_{i:02d}" for i in range(1, 9)]
-       + ["fault_tick", "fault_tone", "fault_hiss", "fault_stored", "fault_faint"])
-FAULTS = ("fault_tick", "fault_tone", "fault_hiss", "fault_stored", "fault_faint")
+       + ["fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint"])
+FAULTS = ("fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint")
 CLAIM_WORDS = ("detect", "accura", "precision", "recall", "false alarm", "catch", "guarantee", "always", "%")
+# 소리 종류 코드(manifest kind) — 화면의 짧은 설명이 이 코드를 읽는다. fault_loud 는 '큰 소리'(loud)다.
+KINDS = {"room_noise": "room", **{f"normal_{k:02d}": "normal" for k in range(1, 9)},
+         "fault_tick": "tick", "fault_tone": "tone", "fault_hiss": "hiss", "fault_loud": "loud", "fault_faint": "faint"}
+NO_HEAD = {"normal_05", "normal_08"}              # 조용한 머리 없이 모터와 함께 시작하는 예시(quiet_head = false)
 
 
 class Report:
@@ -167,7 +173,7 @@ def check_manifest(rep, d, tag):
         return None
     items = {it.get("id"): it for it in man.get("items", [])}
     rep.check(list(items) == IDS, f"{tag} manifest ids", f"{len(items)} items")
-    need = ("id", "file", "role", "label", "stored", "seed", "note", "kind", "dur_s")
+    need = ("id", "file", "role", "label", "stored", "seed", "note", "kind", "dur_s", "quiet_head")
     missing = [f"{i}:{k}" for i, it in items.items() for k in need if k not in it]
     rep.check(not missing and man.get("sr") == SR and man.get("generator") == "make_examples",
               f"{tag} manifest fields", "missing " + ", ".join(missing) if missing else f"sr {man.get('sr')}")
@@ -177,15 +183,28 @@ def check_manifest(rep, d, tag):
               "leaks: " + ", ".join(leaks) if leaks else "")
     roles = all(it["role"] == ("noise" if i == "room_noise" else "normal" if i.startswith("normal") else "fault")
                 for i, it in items.items())
-    stored = {i for i, it in items.items() if it["stored"]}
-    rep.check(roles and stored == {"fault_tick", "fault_stored"}, f"{tag} roles and stored flags",
-              f"stored = {sorted(stored)}")
+    # stored 는 칸만 남아 있다 — 어떤 예시에도 표시를 달지 않는다(값이 false 그 자체여야 한다)
+    marked = sorted(i for i, it in items.items() if it["stored"] is not False)
+    rep.check(roles and not marked, f"{tag} roles; no example is marked stored (the field stays, always false)",
+              f"marked = {marked}")
+    kinds = {i: it.get("kind") for i, it in items.items()}
+    rep.check(kinds == KINDS, f"{tag} sound kinds (fault_loud is the louder motor: kind 'loud')",
+              ", ".join(f"{i}={k}" for i, k in kinds.items() if KINDS.get(i) != k))
+    # quiet_head: 모터 녹음은 true · false, 방 소음은 null. false 인 파일은 화면이 파일 처음부터 담는다(자동 시작이 안 걸린다)
+    qh = {i: it.get("quiet_head") for i, it in items.items()}
+    qh_ok = (qh.get("room_noise") is None and all(isinstance(v, bool) for i, v in qh.items() if i != "room_noise")
+             and {i for i, v in qh.items() if v is False} == NO_HEAD)
+    rep.check(qh_ok, f"{tag} quiet_head: true/false for every motor run, false only for {sorted(NO_HEAD)}",
+              f"no quiet head = {sorted(i for i, v in qh.items() if v is False)}")
     bad_notes = [i for i, it in items.items()
                  if not it["note"] or not it["note"].isascii() or any(w in it["note"].lower() for w in CLAIM_WORDS)]
     rep.check(not bad_notes, f"{tag} notes are plain English without performance claims",
               ", ".join(bad_notes))
+    said = sorted(i for i, it in items.items() if "stored" in str(it.get("note", "")).lower()
+                  or "stored" in json.dumps(it.get("defect")).lower())
+    rep.check(not said, f"{tag} no note or defect entry describes a unit as stored", ", ".join(said))
     want_intent = {"fault_tick": ("out", "perc"), "fault_tone": ("out", "tone"), "fault_hiss": ("out", "sharp"),
-                   "fault_stored": ("out", "loud"), "fault_faint": ("in", None)}
+                   "fault_loud": ("out", "loud"), "fault_faint": ("in", None)}
     intents_ok = all((items[i]["intent"]["range"], items[i]["intent"]["axis"]) == v for i, v in want_intent.items())
     intents_ok &= all(items[f"normal_{k:02d}"]["intent"]["range"] == "in" for k in range(1, 9))
     rep.check(intents_ok, f"{tag} intents (what each example was built to show)")
@@ -200,13 +219,17 @@ def check_manifest(rep, d, tag):
     ok = (ids("s1n", "normals") == normals6 and not ids("s1n", "faults") and pre["s1n"]["noise"] == "room_noise"
           and not ids("s1f", "normals") and sorted(e["id"] for e in s1f) == sorted(FAULTS)
           and [e["label"] for e in s1f] == ["F1", "F2", "F3", "F4", "F5"]
-          and [e["label"] for e in s1f if e["stored"]] == ["F2", "F5"]
           and ids("s2", "normals") == normals6
-          and sorted(e["id"] for e in s2) == sorted(["fault_tick", "fault_tone", "fault_stored", "fault_faint"])
+          and sorted(e["id"] for e in s2) == sorted(["fault_tick", "fault_tone", "fault_loud", "fault_faint"])
           and [e["label"] for e in s2] == ["F1", "F2", "F3", "F4"] and s2[-1]["id"] == "fault_faint"
-          and all(e["stored"] == items[e["id"]]["stored"] for e in s1f + s2)
           and "clear" in pre)
-    rep.check(ok, f"{tag} presets (s1n: N1-N6, s1f: F1-F5 with F2/F5 stored, s2: N1-N6 + F1-F4, faint = F4)")
+    rep.check(ok, f"{tag} presets (s1n: N1-N6, s1f: F1-F5, s2: N1-N6 + F1-F4, faint = F4)")
+    # 묶음은 id 와 이름만 적는다 — 녹음에 표시를 다는 칸이 어디에도 없다
+    with_mark = sorted(f"{name}:{e.get('id')}" for name, p in pre.items() if isinstance(p, dict)
+                       for key in ("normals", "faults") for e in (p.get(key) or [])
+                       if isinstance(e, dict) and "stored" in e)
+    rep.check(not with_mark, f"{tag} presets mark nothing stored (entries carry id and label only)",
+              ", ".join(with_mark))
     rep.check(man.get("test_inputs") == ["normal_07", "normal_08", *FAULTS], f"{tag} test inputs")
     return man
 
@@ -359,9 +382,9 @@ def check_set(rep, d, tag):
               f"3-7 kHz {after - before:+.2f} dB (4th s {hb[3] - before:+.1f}, 3rd s {hb[2] - before:+.1f}), "
               f"50-2500 Hz {ob[4:].mean() - ob[1:3].mean():+.2f} dB")
 
-    rep.check(3.5 <= A["fault_stored"] - med_a <= 4.5 and cr["fault_stored"] - cr_med >= 1.0,
-              f"{tag} fault_stored: about +4 dB overall with impacts",
-              f"level {A['fault_stored'] - med_a:+.2f} dB, crest {cr['fault_stored'] - cr_med:+.2f} dB over the normal median")
+    rep.check(3.5 <= A["fault_loud"] - med_a <= 4.5 and cr["fault_loud"] - cr_med >= 1.0,
+              f"{tag} fault_loud (the louder motor): about +4 dB overall with impacts",
+              f"level {A['fault_loud'] - med_a:+.2f} dB, crest {cr['fault_loud'] - cr_med:+.2f} dB over the normal median")
 
     tabs = {i: band_table(audio[i], on[i]) for i in normals + ["fault_faint"]}
     stack = np.array([tabs[i] for i in normals])

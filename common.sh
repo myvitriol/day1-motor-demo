@@ -170,7 +170,7 @@ def ids(entries):                 # 시나리오의 칸 하나: id 문자열이�
 
 # selftest 세트는 selftest 가 쓰는 예시가 모두 있어야 한다 — app/main.py SELFTEST_NEED 와 같은 목록(바꾸면 같이)
 SELFTEST_NEED = (["room_noise"] + ["normal_%02d" % i for i in range(1, 9)]
-                 + ["fault_tick", "fault_tone", "fault_hiss", "fault_stored", "fault_faint"])
+                 + ["fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint"])
 for rel, first, extra in ((sys.argv[2], getattr(C, "DEFAULT_EXAMPLE", "normal_07"), []),
                           (sys.argv[3], getattr(C, "SELFTEST_FILE", "normal_07"), SELFTEST_NEED)):
     m = repo / rel

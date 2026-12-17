@@ -86,6 +86,28 @@ def load_audio(path, label: str = "file") -> np.ndarray:
     return x
 
 
+def load_head(path, max_s: float):
+    """파일의 처음 max_s 초만 → (float32 mono(ch0) @ C.SR, 파일을 끝까지 읽었는가). 실패는 예외.
+    load_audio 와 같은 해독 · 같은 변환이되 로그를 남기지 않는다 — 서버가 뜰 때 외부 녹음을 한꺼번에 훑어보는 데 쓴다
+    (파일마다 한 줄씩 찍으면 시작 로그가 묻힌다). 판정에 쓰는 소리는 여전히 load_audio 로 읽는다."""
+    import soundfile as sf
+    with sf.SoundFile(str(path)) as f:
+        sr = int(f.samplerate)
+        want = max(1, int(round(float(max_s) * sr)))
+        whole = f.frames <= want
+        data = f.read(frames=want, dtype="float32", always_2d=True)
+    if data.ndim != 2 or data.shape[0] == 0 or data.shape[1] == 0:
+        raise RuntimeError("empty audio")
+    x = np.ascontiguousarray(data[:, 0], dtype=np.float32)
+    if sr != C.SR:
+        from scipy.signal import resample_poly
+        g = math.gcd(C.SR, sr)
+        x = resample_poly(x, C.SR // g, sr // g).astype(np.float32)
+    if not np.all(np.isfinite(x)):
+        raise RuntimeError("audio contains NaN/Inf")
+    return x, bool(whole)
+
+
 class FileSource(threading.Thread):
     """파일(이미 해독한 배열) → ring. 실시간 페이싱(기본) 또는 fast(무페이싱).
 

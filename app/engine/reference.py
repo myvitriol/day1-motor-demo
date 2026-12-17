@@ -114,7 +114,9 @@ class Rec:
         self.role = role
         self.ft = ft
         self.pre_s = float(pre_s)
-        self.stored = bool(meta.get("stored", False))
+        # 결과 모양(견본 목록 · 지도 점의 "stored" 칸)을 깨지 않으려고 칸만 남겼다 — 늘 False 다. meta 의 값은 읽지
+        # 않는다(녹음에 그 표시를 다는 기능은 뺐다, 2026-12-16 피드백 E2).
+        self.stored = False
         self.motor = meta.get("motor")
         self.t0 = 0.0
         self.mode = "head"

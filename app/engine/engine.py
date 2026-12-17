@@ -335,8 +335,19 @@ class Engine:
                         fixed = [p["deg"] for p in ref.points if not p["dir"] and p["deg"] is not None]
                         deg = scoring.gap_angle(fixed, C.MAP_SPREAD_START_DEG)
                 me.update(r=scoring.rnd(s, 3), deg=scoring.rnd(deg, 1), dir=bool(has))
+            # 닮은 쌍 · 다른 쌍은 범위 판정(정상 5대 이상)에서도 낸다 — 듣기 단추가 판정 상태로 넘어가며 사라지지 않게.
+            # mds 와 같은 녹음(적용된 정상 · 견본 + 이 녹음) · 같은 거리(고정 척도 a0) · 같은 제외 규칙이다. 설명 층이라
+            # 실패해도 판정은 그대로 나간다(쌍만 null). 감도 시연 변형은 쌍을 쓰지 않는다.
+            pairs = None
+            if variant is None:
+                try:
+                    recs = ref.normals + ref.faults
+                    allr = recs if any(r.id == rec.id for r in recs) else recs + [rec]
+                    pairs = self._pairs(allr, pair_matrix(allr, ref.a0, C), rec.id, excl)
+                except Exception as e:
+                    _log(f"WARN map pairs failed for {rec.id} ({type(e).__name__}: {e})")
             return ({"mode": "polar", "rings": map_rings(C), "points": [dict(p) for p in ref.points],
-                     "self": me, "pairs": None}, deg, has)
+                     "self": me, "pairs": pairs}, deg, has)
         # mds (정상 1–4 · 불량만): 오늘 녹음끼리
         recs = ref.normals + ref.faults
         roles = ["normal"] * ref.n_normal + ["fault"] * ref.n_fault
@@ -352,15 +363,21 @@ class Engine:
         pts = [point(r, roles[i], x=lay[r.id][0], y=lay[r.id][1]) for i, r in enumerate(recs)]
         if rec.id in lay:
             me.update(x=scoring.rnd(lay[rec.id][0], 4), y=scoring.rnd(lay[rec.id][1], 4))
-        # 쌍: 같은 모터끼리는 짝짓지 않고, 이 녹음과 견주지 않은 녹음(exclude_ids · 같은 출처의 셋업 사본)도
-        # 이 녹음과는 짝짓지 않는다 — 가장 닮은 견본(nearest)과 같은 약속(r86 round 2 P1-2b)
-        skip = same_motor_matrix(allr, C)
-        me_i = ids.index(rec.id)
-        for j, rid in enumerate(ids):
-            if j != me_i and rid in excl:
-                skip[me_i, j] = skip[j, me_i] = True
         return ({"mode": "mds", "rings": None, "points": pts, "self": me,
-                 "pairs": scoring.extreme_pairs(D, ids, skip)}, None, False)
+                 "pairs": self._pairs(allr, D, rec.id, excl)}, None, False)
+
+    def _pairs(self, allr, D, rec_id, excl):
+        """Most similar / most different pair among `allr` (applied recordings + this take) on the pairwise
+        distance D. 같은 모터끼리는 짝짓지 않고, 이 녹음과 견주지 않은 녹음(exclude_ids · 같은 출처의 셋업 사본)도
+        이 녹음과는 짝짓지 않는다 — 가장 닮은 견본(nearest)과 같은 약속(r86 round 2 P1-2b). mds · polar 공통."""
+        ids = [r.id for r in allr]
+        skip = same_motor_matrix(allr, self.C)
+        if rec_id in ids:
+            me_i = ids.index(rec_id)
+            for j, rid in enumerate(ids):
+                if j != me_i and rid in excl:
+                    skip[me_i, j] = skip[j, me_i] = True
+        return scoring.extreme_pairs(D, ids, skip)
 
     def _nearest_fault(self, rec, ref, excl):
         C = self.C
@@ -564,11 +581,16 @@ class Engine:
             mode = "polar"
         elif ref.state in ("diff", "s1f"):
             mode = "mds"
+        # 닮은 쌍 · 다른 쌍 — 적용된 녹음끼리. 범위 판정(polar)에서도 낸다(analyse 의 지도와 같은 규칙).
+        # 설명 층이다: 여기서 실패해도 적용(기준 · 판정)은 그대로 두고 쌍만 비운다.
         pairs = None
-        if mode == "mds":
-            recs = ref.normals + ref.faults
-            pairs = scoring.extreme_pairs(pair_matrix(recs, ref.a0, C), [r.id for r in recs],
-                                          same_motor_matrix(recs, C))
+        if mode in ("mds", "polar"):
+            try:
+                recs = ref.normals + ref.faults
+                pairs = scoring.extreme_pairs(pair_matrix(recs, ref.a0, C), [r.id for r in recs],
+                                              same_motor_matrix(recs, C))
+            except Exception as e:
+                _log(f"WARN applied map pairs failed ({type(e).__name__}: {e})")
         # n_normal = 기준에 쓴 정상 녹음 수(모터마다 하나), n_motor = 그중 서로 다른 모터 수(판정 문턱은 n_motor 로
         # 연다), n_fault = 쓸 수 있는 견본 수(상태 s1f · s2 를 이것으로 정한다)
         return {"state": ref.state, "n_normal": ref.n_normal, "n_motor": int(ref.n_motor),

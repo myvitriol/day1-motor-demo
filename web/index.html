@@ -57,22 +57,35 @@
         font-weight:700;white-space:nowrap;cursor:pointer;background:var(--pinksoft);color:var(--pinktx);transition:filter .13s}
   .pill:hover{filter:brightness(.97)}
   .pill.run{background:var(--accsoft);color:var(--acctx)}
+  /* 녹음 중 = 꽉 찬 빨강(멈춘 뒤의 옅은 분홍 · 듣는 중의 옅은 청록과 한눈에 갈린다) + 네모가 천천히 깜빡인다 */
+  .pill.rec{background:var(--pink);color:#fff}
+  .pill.rec #pillIco svg{animation:recblink 1.1s ease-in-out infinite}
+  @keyframes recblink{0%,100%{opacity:1}50%{opacity:.35}}
   .pill.try{background:var(--blusoft);color:var(--blutx)}
   .pill.still{background:var(--g2);color:var(--tx);cursor:default}
   .pill.still:hover{filter:none}
   .pill svg{flex:none}
   .pill .prog{font-family:var(--mono);font-weight:500}
+  #pillIco{display:inline-flex;align-items:center;flex:none}
+  /* 버튼 안의 아이콘 · 글자는 클릭을 받지 않는다 — 누르는 사이에 안쪽 요소가 다시 그려져도 click 이 버튼에 그대로 닿는다
+     (셋업 버튼의 상태 글자나 가운데 버튼의 아이콘을 누르면 반응이 없던 것: 머리를 10 Hz 로 다시 그리며 눌린 요소가 사라졌다) */
+  [data-act] *{pointer-events:none}
+  /* 누르는 순간의 반응(눌림) — 서버 답을 기다리는 동안에도 눌렸다는 것이 보인다 */
+  button[data-act]:active:not(:disabled):not(.still){transform:translateY(1px);filter:brightness(.94)}
+  /* 지금은 누를 수 없는 단추 — 누르면 까닭을 알린다(조용히 무시하지 않는다) */
+  [aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+  .spin{flex:none;animation:spin .9s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
   .ghost{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;
          border:1px solid var(--g4);background:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
   .ghost:hover{border-color:var(--acc);color:var(--acctx)}
   .setupbtn{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border-radius:10px;
             border:1.5px solid var(--tx);background:#fff;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
   .setupbtn.amber{border-color:var(--ambline)}
+  .setupbtn.busy{border-color:var(--acc);background:var(--accsoft)}
+  .setupbtn.busy .st{color:var(--acctx);font-weight:700}
   .setupbtn .st{font-weight:400;font-size:13px;color:var(--tx2)}
   .setupbtn .dirty{font-size:12px;font-weight:700;color:var(--amb)}
-  .chipbtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;font-size:13px;
-           background:#fff;border:1px solid var(--g4);white-space:nowrap;cursor:pointer}
-  .chipbtn:disabled{cursor:default;color:var(--tx2)}
   .exchip{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:999px;font-size:13px;
           background:var(--ambsoft);color:var(--amb);white-space:nowrap}
   .stat{display:flex;flex-direction:column;align-items:flex-end;line-height:1.3}
@@ -90,7 +103,7 @@
             border-radius:8px;font-size:14px;cursor:pointer}
   .menu .mi:hover{background:var(--g1)}
   .menu .mi .ck{width:14px;flex:none;color:var(--acc);font-weight:700}
-  /* 예시 파일 이름 = 파일 id + 짧은 설명(정상 · 불량 · 종류 · 보관품). F 번호는 셋업마다 달라 메뉴에는 쓰지 않는다. */
+  /* 예시 파일 이름 = 파일 id + 짧은 설명(정상 · 불량 · 소리 종류). F 번호는 셋업마다 달라 메뉴에는 쓰지 않는다. */
   .menu .mi .fid{font-family:var(--mono);font-size:13px;white-space:nowrap}
   .menu .mi .tg{font-size:13px;font-weight:700;color:var(--tx2)}
   .menu .mi .tg.n{color:var(--blutx)} .menu .mi .tg.f{color:var(--orgtx)}
@@ -111,6 +124,8 @@
   .ch h2{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em}
   .ch .sub{font-size:13px;color:var(--tx2)}
   .ch .meta{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--tx2)}
+  /* 셋업을 적용하는 동안(서버가 기준을 다시 계산한다) 카드 머리에 뜨는 글 — 줄 높이는 .sub 와 같아 카드가 움직이지 않는다 */
+  .ch .busy{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.3;font-weight:700;color:var(--acctx)}
   .cap{margin:0;font-size:14px;line-height:1.6;color:var(--tx)}
   .note{font-size:12px;line-height:1.5;color:var(--tx2)}
   /* 시간축을 쓰는 두 패널(파형 · 스펙트로그램)은 같은 왼쪽 64px · 같은 오른쪽 104px 를 쓴다 — 어긋나면 같은 시각이
@@ -148,6 +163,10 @@
           background:#fff;font-size:11px;font-weight:700;color:var(--tx);white-space:nowrap}
   .axleg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12px;color:var(--tx2)}
   .axleg>span{display:inline-flex;align-items:center;gap:5px}
+  /* 읽는 법 한 줄(가운데 실선 · 위아래 · 막대 길이 · 아래 숫자) — 표식 설명과 달리 글자가 길어 줄 안에서 접힌다 */
+  .axleg>span.how{display:inline;color:var(--tx)}
+  .axleg>span.how .mk{vertical-align:middle;margin-right:5px}
+  .axgrid [title]{cursor:help}
   .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;
         font-weight:700;white-space:nowrap;background:var(--g2);color:var(--tx)}
   .chip.live{background:var(--blusoft);color:var(--blutx)}
@@ -165,11 +184,35 @@
   .seg button.on{background:#fff;color:var(--tx);font-weight:700;box-shadow:0 1px 2px rgba(51,49,50,.16)}
   .seg button:disabled{cursor:not-allowed}
   .seg.live button{cursor:default}
-  .listen{margin-left:auto;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:10px;
+  /* 듣기 단추 둘: 녹음 통째로(처음부터 끝까지) · 번갈아 듣기(A/B 등). 탭 오른쪽에 붙고, 자리가 모자라면 둘이 같이 다음 줄로 */
+  .lbtns{margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+  /* 자리가 모자라 다음 줄로 넘어갈 때(result.js fitTools): '녹음 듣기' 는 아이콘만 */
+  .lbtns.tight #bWhole>span:last-child{display:none}
+  .lbtns.tight #bWhole{padding:0 11px}
+  .listen{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:10px;
           border:1px solid var(--g4);background:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
   .listen:hover:not(:disabled){border-color:var(--acc);color:var(--acctx)}
   .listen:disabled{opacity:.4;cursor:default}
   .listen.playing,.pbtn.playing{background:var(--accsolid);border-color:var(--accsolid);color:#fff}
+  .listen.playing:hover:not(:disabled){color:#fff}
+  /* 듣기 단추의 아이콘: 멈춰 있으면 ▶, 소리가 나는 동안은 ■(누르면 멈춘다) */
+  .pico{display:inline-flex;flex:none}
+  .pico svg+svg{display:none}
+  .playing .pico svg:first-child{display:none}
+  .playing .pico svg+svg{display:block}
+  /* 번갈아 듣기의 두 소리 이름 — 지금 나는 쪽만 흰 바탕으로 채운다(재생 위치를 따라 바뀐다). 폭은 그대로라 단추가 움직이지 않는다 */
+  .np{border-radius:4px}
+  .playing .np{opacity:.62}
+  .playing .np.on{opacity:1;background:#fff;color:var(--acctx);box-shadow:0 0 0 3px #fff}
+  .npbadge{position:absolute;left:8px;top:8px;z-index:2;display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:4px 8px;
+           border-radius:8px;background:rgba(31,29,30,.84);color:#fff;font-size:12px;line-height:1.35;pointer-events:none;
+           max-width:calc(100% - 16px)}
+  .npbadge .np{padding:0 8px;border-radius:999px;border:1.5px solid rgba(255,255,255,.4);font-weight:700;opacity:.62;white-space:nowrap}
+  .npbadge .np.on{opacity:1;background:#fff;color:var(--ink);border-color:#fff;box-shadow:none}
+  /* 녹음을 통째로 듣는 동안 지금 들리는 자리(파형 · 스펙트로그램에 같은 x) */
+  .phead{position:absolute;top:0;bottom:0;left:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(31,29,30,.5);
+         pointer-events:none;z-index:1}
+  .wplot .phead{background:var(--ink);box-shadow:none}
   .tap{animation:btap .28s ease-out}
   @keyframes btap{0%{transform:scale(.94);box-shadow:0 0 0 0 rgba(0,168,132,.45)}100%{transform:scale(1);box-shadow:0 0 0 10px rgba(0,168,132,0)}}
   .splot{height:264px;border-radius:8px;overflow:hidden;background:#440154}
@@ -182,6 +225,11 @@
         box-shadow:0 1px 4px rgba(0,0,0,.25);width:max-content;max-width:100%;line-height:1.35;pointer-events:none}
   .smsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 24px;
         color:#e9e2f2;font-size:14px;pointer-events:none}
+  /* '차이만' 에 다른 칸이 하나도 없을 때의 안내 — 옅은 격자 위에 또렷한 글 상자(빈 그림이 고장처럼 보이지 않게) */
+  .smsg.say>span{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:10px;background:rgba(255,255,255,.96);
+                 border:1px solid var(--accline);color:var(--tx);font-size:13px;font-weight:700;line-height:1.4;
+                 box-shadow:0 1px 4px rgba(51,49,50,.14);max-width:100%;text-align:left}
+  .smsg.say svg{flex:none;color:var(--accsolid)}
   .wmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx3);font-size:13px;pointer-events:none}
   .foot{border-top:1px solid var(--hair);padding-top:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}
   .leg{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--tx2)}
@@ -224,6 +272,9 @@
   .lab.star{font-size:13px;font-weight:700;color:var(--ink);padding:2px 8px;border-radius:8px;background:#fff;border:1px solid var(--ink);text-shadow:none}
   .lab.f{font-weight:700;color:var(--orgtx)}
   .lab.ttl{transform:translateX(-50%);font-size:13px;font-weight:700}
+  /* 쌍 듣기 도중: 지금 소리가 나는 점의 이름표 */
+  .lab.nowlab{transform:translate(-50%,-50%);font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accsolid);
+              color:#fff;text-shadow:none;z-index:2}
   .mlegend{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 12px;font-size:12px;color:var(--tx2)}
   .mlegend>span{display:inline-flex;align-items:center;gap:5px}
   .pairs{display:flex;flex-wrap:wrap;gap:8px}
@@ -254,7 +305,6 @@
          font-weight:500;background:#fff;color:var(--tx);border:1px solid var(--g4)}
   .uchip.out{font-weight:700;background:var(--orgsolid);color:#fff;border-color:var(--orgsolid)}
   .uchip.hold{color:var(--tx3);border-style:dashed}  /* 섞은 소리의 판정 보류 — '밖' 이 아니라 모름 */
-  .ring8{box-sizing:border-box;width:8px;height:8px;border-radius:50%;border:2px solid currentColor;display:inline-block}
   .nrow{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.5;color:var(--tx)}
   .nrow>i{flex:none;margin-top:3px;color:var(--tx2);font-style:normal}
   .nrow.orange>i{color:var(--orgtx)} .nrow.amber>i{color:var(--amb)}
@@ -292,7 +342,6 @@
   .ubtn.bad{border-color:var(--ambline);background:var(--ambsoft2)}
   .ubtn .memo{font-weight:400;font-size:12px;color:var(--tx2);max-width:110px;overflow:hidden;text-overflow:ellipsis}
   .ubtn .dn{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
-  .ubtn .dr{box-sizing:border-box;width:10px;height:10px;border-radius:50%;border:3px solid var(--org);background:#fff;display:inline-block;flex:none}
   .addbtn{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 12px;border-radius:10px;font-size:14px;font-weight:700;
           cursor:pointer;white-space:nowrap;border:1px solid var(--g4);background:#fff;color:var(--tx)}
   .addbtn.primary{border:0;background:var(--accsolid);color:#fff}
@@ -313,10 +362,18 @@
   .thr>span{display:flex;gap:10px} .thr .mono{font-weight:500;min-width:34px}
   .editor{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:10px;background:var(--g1);font-size:13px}
   .editor input[type=text]{flex:1 1 140px;min-width:0;font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--g4);border-radius:8px}
-  .editor label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700}
   .editor button{min-height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--g4);background:#fff;font-size:13px;cursor:pointer}
   .editor button.del{color:var(--pinktx)}
   .imp{font:inherit;font-size:13px;min-height:38px;padding:0 8px;border:1px solid var(--g4);border-radius:10px;background:#fff;max-width:200px}
+  /* 입력이 파일이면 '골라서 추가' 가 그 카드의 주된 동작이다(마이크 녹음 단추 자리) */
+  .imp.primary{border:0;background:var(--accsolid);color:#fff;font-weight:700;max-width:100%;padding:0 10px;cursor:pointer}
+  .imp.primary option,.imp.primary optgroup{background:#fff;color:var(--tx);font-weight:400}
+  .imp:disabled{opacity:.6;cursor:default}
+  /* 이 카드의 녹음이 어느 입력으로 되는지 한 줄 */
+  .srcline{display:flex;align-items:flex-start;gap:6px;font-size:12px;line-height:1.45;color:var(--tx2)}
+  .srcline svg{flex:none;margin-top:1px}
+  .sbusy{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:999px;background:var(--accsoft);
+         color:var(--acctx);font-size:12px;font-weight:700;white-space:nowrap}
   .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px}
   .tile{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;background:var(--g1);border:1px solid var(--line)}
   .tile.on{background:var(--accsoft);border-color:var(--accline)}
@@ -334,6 +391,8 @@
   .bigbtn{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 28px;border-radius:12px;background:var(--accsolid);
           color:#fff;font-weight:700;font-size:17px;border:0;cursor:pointer;white-space:nowrap}
   .bigbtn:hover{filter:brightness(1.08)}
+  .bigbtn.busy{background:var(--accsoft);color:var(--acctx);cursor:default}
+  .bigbtn.busy:hover{filter:none}
   .linkbtn{border:0;background:none;color:var(--tx2);font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
   .card.wide{gap:14px;padding:18px 20px;box-shadow:none;border:1px solid var(--line)}
   .card.wide .ch h2{font-size:18px}
@@ -364,7 +423,6 @@
           font-variant-numeric:tabular-nums}     /* 녹음 중 초가 10Hz 로 바뀌어도 글자 폭이 그대로(줄바꿈이 깜빡이지 않게) */
     .setupbtn{min-height:34px;padding:2px 12px}
     .setupbtn .st{font-size:12px;white-space:normal;overflow-wrap:normal;line-height:1.15;text-align:left}
-    .chipbtn{min-height:30px}
     .warn{white-space:normal;line-height:1.25}
     .stat .cv b{font-size:24px}
 
@@ -419,12 +477,17 @@
     .seg{padding:3px}
     .seg button{min-height:28px;padding:0 8px;font-size:12px;gap:5px}
     .listen{min-height:30px;padding:0 10px;font-size:12px;gap:6px}
+    .lbtns{gap:5px}
+    .npbadge{font-size:11.5px}
     .trow.spec{flex:1 1 0;min-height:84px}
     .splot{height:auto}
     .yax{padding:2px 0}
     /* 주파수 눈금: 스펙트로그램이 낮으면 5k · 1k · 200 을 빼서 글자끼리 겹치지 않게 */
     .fax{container-type:size}
-    .foot{padding-top:4px}
+    .foot{padding-top:4px;flex-wrap:nowrap}
+    /* 한 화면 배치에서는 아랫줄이 두 줄로 접히지 않게 한다 — 왼쪽 글이 길면 뒤를 줄인다(오른쪽 범례는 그대로) */
+    .foot>.note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .foot>#specLegend{flex:none}
     #specLegend{display:inline-flex}      /* 15px 글자 줄 높이(23px)를 갖지 않게 — 아래 줄이 6px 줄어든다 */
     .leg{font-size:11.5px;line-height:1.4}
 
@@ -511,6 +574,7 @@
     .scard .lead{font-size:13px;line-height:1.5}
     .ubtn,.addbtn{min-height:34px;font-size:13px}
     .imp{min-height:34px}
+    .srcline{font-size:11.5px;line-height:1.4}
     .rbox{padding:6px 12px;gap:1px}
     .rbox span{font-size:13px;line-height:1.5}
     .empty{padding:12px;gap:8px}
@@ -531,7 +595,7 @@
 
   #toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:90;display:none;background:#3a1d22;color:#ffdde2;
          font-size:14px;padding:10px 18px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:80vw}
-  /* 리포트는 다음 판(자리만 둔다) */
+  /* 리포트는 다음 판(화면 자리만 둔다 — 머리의 리포트 단추는 그때 다시 단다) */
   #pageReport{display:none}
   @media print{ header,main,#toast,.menu{display:none!important} #pageReport{display:block!important} }
 </style>
@@ -557,7 +621,7 @@
     </div>
     <div class="hright">
       <button class="setupbtn demo-only" id="bSetup" data-act="openSetup"></button>
-      <button class="chipbtn demo-only" id="bReport" disabled data-i18n="report"></button>
+      <!-- 리포트 단추는 리포트 화면(#pageReport)이 생길 때 다시 둔다 — 눌러도 아무 일도 없는 단추는 두지 않는다 -->
       <button class="setupbtn setup-only" id="bBack" data-act="closeSetup"></button>
       <span class="exchip setup-only" data-i18n="exChip"></span>
       <div class="stat"><span data-i18n="session"></span><b class="mono" id="sess">00:00:00</b></div>
@@ -573,7 +637,7 @@
       <div class="ch"><h2 data-i18n="tWave"></h2><span class="sub" data-i18n="sWave"></span><span class="meta" id="waveMeta"></span></div>
       <div class="trow wave">
         <div class="tleft" id="waveLeft"></div>
-        <div class="plot wplot"><canvas id="wave"></canvas><div class="wmsg" id="waveMsg" hidden></div></div>
+        <div class="plot wplot"><canvas id="wave"></canvas><div class="phead" id="wHead" hidden></div><div class="wmsg" id="waveMsg" hidden></div></div>
         <div class="tright" id="waveRight"></div>
       </div>
       <p class="cap" id="waveCap"></p>
@@ -581,10 +645,11 @@
     </section>
     <section class="card" id="specCard" aria-label="스펙트로그램">
       <div class="ch"><h2 data-i18n="tSpec"></h2><span class="sub" data-i18n="sSpec"></span><span class="meta" id="specMeta"></span></div>
-      <div class="tools"><div class="seg" id="specSeg" role="group"></div><button class="listen" id="bListen" data-act="listen"></button></div>
+      <div class="tools"><div class="seg" id="specSeg" role="group"></div>
+        <span class="lbtns"><button class="listen" id="bWhole" data-act="listenWhole" hidden></button><button class="listen" id="bListen" data-act="listen" hidden></button></span></div>
       <div class="trow spec">
         <div class="tleft yax"><span data-i18n="yHigh"></span><span data-i18n="yLow"></span></div>
-        <div class="plot splot"><canvas id="spec"></canvas><div class="sbox" id="sBox" hidden></div><div class="slab" id="sLab" hidden></div><div class="smsg" id="specMsg" hidden></div></div>
+        <div class="plot splot"><canvas id="spec"></canvas><div class="sbox" id="sBox" hidden></div><div class="slab" id="sLab" hidden></div><div class="phead" id="sHead" hidden></div><div class="npbadge" id="npBadge" hidden></div><div class="smsg" id="specMsg" hidden></div></div>
         <div class="tright fax" id="fAxis"></div>
       </div>
       <p class="cap" id="specCap"></p>
@@ -592,7 +657,7 @@
     </section>
   </div>
   <section class="card mapcard" id="mapCard" aria-label="소리의 지도와 판정 기준">
-    <div class="ch"><h2 data-i18n="tMap"></h2><span class="sub" id="mapSub"></span></div>
+    <div class="ch"><h2 data-i18n="tMap"></h2><span class="sub" id="mapSub"></span><span class="busy" id="mapBusy" hidden></span></div>
     <div class="mapbody">
       <div class="mapcol">
         <div class="vstrip" id="vStrip"></div>

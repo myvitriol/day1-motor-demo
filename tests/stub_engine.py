@@ -10,7 +10,9 @@ deterministic band-energy distance so that verdict-level logic can be exercised:
            a fault sample that fails check() (or, with a verdict reference, has too few segments) gets
            s = null, used = false, reason, and is not counted for the state (n_fault = usable samples);
            a room-noise take that is silent or shorter than NOISE_MIN_S is not used (noise_info ok = false);
-           box seg_lo / seg_hi = 1-based inclusive segments from rec.t0_s (= pre_s)
+           box seg_lo / seg_hi = 1-based inclusive segments from rec.t0_s (= pre_s);
+           map.pairs (most similar / most different pair of the applied recordings) on both maps, MDS and polar;
+           "stored" stays in the fault list and the map points and is always false (meta 'stored' is not read)
 
 Knobs (class attributes, set by the test harness):
   ANALYSE_SLEEP_S  sleep inside analyse() (checks that the 10 Hz stream does not depend on analysis)
@@ -190,7 +192,7 @@ class StubEngine:
             D = self._D(T) if why is None else None
             if why is None and verdict_ref and (len(T) < C.ENG_MIN_SEGS or D is None):
                 why = "segments"
-            st = bool(r[3].get("stored"))
+            st = False                          # 칸만 남아 있다 — 엔진과 같이 늘 False(meta 의 값은 읽지 않는다)
             s_f.append({"id": r[0], "label": r[1],
                         "s": _f(D / self.U) if (why is None and D is not None and self.U) else None,
                         "stored": st, "check": chk, "used": why is None, "reason": why})
@@ -253,6 +255,12 @@ class StubEngine:
                       "edge": [None if SIDE[k] == "up" else lo - margin, hi + margin]}
         return out
 
+    @staticmethod
+    def _pairs(ids):
+        """Crude but deterministic: first two = most similar, first and last = most different (the engine reads
+        them on the distance matrix). Reported on both maps — the pair listening does not stop at 5 normals."""
+        return {"near": [ids[0], ids[1]], "far": [ids[0], ids[-1]]} if len(ids) >= 2 else None
+
     def _map(self, self_pt, s_self):
         if self.state in ("s1n", "s2"):
             pts = []
@@ -266,7 +274,7 @@ class StubEngine:
                             "r": self._fault_s.get(r), "deg": 18.0, "dir": True,
                             "x": None, "y": None})
             m = {"mode": "polar", "rings": {str(k): v for k, v in C.DIAL_RINGS.items()},
-                 "points": pts, "pairs": None}
+                 "points": pts, "pairs": self._pairs([p["id"] for p in pts])}
         else:
             recs = [(r, l, "normal", False, T) for r, l, T, _a in self.normals] + \
                    [(r, l, "fault", st, T) for r, l, T, _a, st in self.faults]
@@ -275,8 +283,7 @@ class StubEngine:
                 ang = 2 * np.pi * i / max(1, len(recs))
                 pts.append({"id": r, "label": l, "role": role, "stored": st, "r": None, "deg": None,
                             "dir": False, "x": _f(0.8 * np.cos(ang)), "y": _f(0.8 * np.sin(ang))})
-            pairs = {"near": [recs[0][0], recs[1][0]], "far": [recs[0][0], recs[-1][0]]} if len(recs) >= 2 else None
-            m = {"mode": "mds" if recs else "empty", "points": pts, "pairs": pairs}
+            m = {"mode": "mds" if recs else "empty", "points": pts, "pairs": self._pairs([r[0] for r in recs])}
         if self_pt is not None:
             m["self"] = self_pt
         return m

@@ -236,7 +236,8 @@ APPLIED_REV = 4
 NOISE_ID = "R0000"                            # 셋업 · 적용본의 방 소음 녹음 id — 결과의 level.noise_id 와 같다(r86 K1)
 
 
-def setup_msg(state, noise=True, normals=(), faults=(), unlocked=None, proposal=None, order=None, rev=12, applied_rev=APPLIED_REV):
+def setup_msg(state, noise=True, normals=(), faults=(), unlocked=None, proposal=None, order=None, rev=12, applied_rev=APPLIED_REV,
+              applied_map=None):
     prof = None
     if noise:
         fb = np.geomspace(50, 12000, 30)
@@ -248,8 +249,8 @@ def setup_msg(state, noise=True, normals=(), faults=(), unlocked=None, proposal=
     a_norm = [{"id": x["id"], "label": x["label"], "s": x.get("s"), "used": True, "check": x.get("check") or ok(),
                "stored": False} for x in normals]
     a_fault = [{"id": x["id"], "label": x["label"], "s": x.get("s"), "used": True, "check": x.get("check") or ok(),
-                "stored": bool(x.get("stored"))} for x in faults]
-    return {"type": "setup", "setup_rev": rev, "applied_rev": applied_rev, "dirty": False,
+                "stored": False} for x in faults]
+    return {"type": "setup", "setup_rev": rev, "applied_rev": applied_rev, "dirty": False, "busy": None,
             "noise": {"done": bool(noise), "id": NOISE_ID if noise else None, "level_db": -58.0 if noise else None,
                       "profile": prof, "peaks": peaks, "ok": True if noise else None},
             "normals": list(normals), "faults": list(faults), "order": order or [],
@@ -258,20 +259,25 @@ def setup_msg(state, noise=True, normals=(), faults=(), unlocked=None, proposal=
             # 적용된 방 소음 = 서버처럼 객체(level_db · profile · peaks · ok) 또는 null
             "applied": {"n_normal": len(normals), "n_motor": len(normals), "n_fault": len(faults),
                         "noise": {"level_db": -58.0, "profile": prof, "peaks": peaks, "ok": True} if noise else None,
-                        "normals": a_norm, "faults": a_fault}, "state": state}
+                        "normals": a_norm, "faults": a_fault,
+                        # 적용본의 지도(첫 검사 전에도 그린다) — 별(self) 없이, 쌍은 적용본의 녹음끼리
+                        "map": applied_map}, "state": state}
 
 
 def ok():
     return {"ok": True, "flags": []}
 
 
-EXAMPLES = ([{"id": "room_noise", "file": "room_noise.wav", "role": "noise", "label": "방 소음 예시", "stored": False, "note": ""}]
-            + [{"id": "normal_%02d" % i, "file": "normal_%02d.wav" % i, "role": "normal", "label": "정상 예시 %d" % i,
-                "stored": False, "note": ""} for i in range(1, 9)]
-            + [{"id": f, "file": f + ".wav", "role": "fault", "label": lab, "stored": st, "note": ""}
-               for f, lab, st in (("fault_tick", "불량 예시 · 충격", False), ("fault_tone", "불량 예시 · 튀는 음", False),
-                                  ("fault_hiss", "불량 예시 · 고음", False), ("fault_stored", "불량 예시 · 보관품", True),
-                                  ("fault_faint", "불량 예시 · 미약", False))])
+# 예시 목록(hello.sources.examples) — 서버가 주는 모양: kind(소리 종류) · quiet_head(모터 앞의 조용한 머리가 있는가; 없으면
+# 페이지가 파일 처음부터 녹음한다). 실제 예시처럼 normal_05 · normal_08 은 머리 없이 모터와 같이 시작한다.
+EXAMPLES = ([{"id": "room_noise", "file": "room_noise.wav", "role": "noise", "kind": "room", "label": "room", "stored": False,
+              "quiet_head": None, "note": ""}]
+            + [{"id": "normal_%02d" % i, "file": "normal_%02d.wav" % i, "role": "normal", "kind": "normal", "label": "N%d" % i,
+                "stored": False, "quiet_head": i not in (5, 8), "note": ""} for i in range(1, 9)]
+            + [{"id": f, "file": f + ".wav", "role": "fault", "kind": kind, "label": lab, "stored": False, "quiet_head": True,
+                "note": ""}
+               for f, kind, lab in (("fault_tick", "tick", "F2"), ("fault_tone", "tone", "F1"), ("fault_hiss", "hiss", "F3"),
+                                    ("fault_loud", "loud", "F5"), ("fault_faint", "faint", "F4"))])
 
 
 def hello(state_setup, phase="result", paused=True, rev=3, session_rev=10, counts=None):
@@ -281,7 +287,9 @@ def hello(state_setup, phase="result", paused=True, rev=3, session_rev=10, count
                        {"index": 0, "name": "Built-in Microphone", "channels": 1, "default": False, "hint": False}],
             "sources": {"examples": EXAMPLES, "library": []},
             "engine": {"name": "motor-dsp", "version": "v1"},
-            "rec": {"dur_s": DUR, "pre_s": PRE, "noise_s": C.NOISE_S},
+            "rec": {"dur_s": DUR, "pre_s": PRE, "noise_s": C.NOISE_S, "min_s": C.REC_MIN_S},
+            # 번갈아 듣기 파일의 짜임(A part_s 초 → B part_s 초, repeat 번) — 페이지가 지금 나는 쪽을 표시하는 데 쓴다
+            "ab": {"part_s": C.AB_PART_S, "repeat": C.AB_REPEAT},
             "disp": {"span_s": C.DISP_SPAN_S, "hop_s": C.DISP_HOP_S, "f_lo": C.DISP_FMIN, "f_hi": C.DISP_FMAX,
                      "rows": C.DISP_ROWS, "db_lo": C.DISP_DB_LO, "db_hi": C.DISP_DB_HI},
             "dial": {"pos": 0, "rings": RINGS, "example": True},
@@ -362,31 +370,35 @@ def build_diff():
 def polar_points(normal_ids, faults):
     pts = [{"id": i, "label": "N%d" % (k + 1), "role": "normal", "stored": False, "r": N_S[k], "deg": N_ANG[k], "dir": False,
             "x": None, "y": None} for k, i in enumerate(normal_ids)]
-    for fid, lab, s, deg, st in faults:
-        pts.append({"id": fid, "label": lab, "role": "fault", "stored": st, "r": s, "deg": deg, "dir": s > 1.4, "x": None, "y": None})
+    for fid, lab, s, deg in faults:
+        pts.append({"id": fid, "label": lab, "role": "fault", "stored": False, "r": s, "deg": deg, "dir": s > 1.4, "x": None, "y": None})
     return pts
 
 
 def build_s2():
     nids = ["R0001", "R0003", "R0005", "R0007", "R0009", "R0010"]
     z_f = {"F1": [0.5, 0.3, 3.4, 1.2, 2.2], "F2": [0.2, 0.6, 2.6, 3.4, 2.0], "F3": [0.3, 3.1, 0.2, 0.9, 0.4], "F4": [1.4, -0.2, 0.3, 0.6, -0.3]}
-    faults = [("R0002", "F1", 3.3, zdir(zd(z_f["F1"])), True), ("R0004", "F2", 2.7, zdir(zd(z_f["F2"])), True),
-              ("R0006", "F3", 2.1, zdir(zd(z_f["F3"])), False), ("R0008", "F4", 1.05, -60.0, False)]
+    faults = [("R0002", "F1", 3.3, zdir(zd(z_f["F1"]))), ("R0004", "F2", 2.7, zdir(zd(z_f["F2"]))),
+              ("R0006", "F3", 2.1, zdir(zd(z_f["F3"]))), ("R0008", "F4", 1.05, -60.0)]
     z = [0.4, 1.0, 0.7, 2.7, 2.4]
     a = motor(37, boost=(3000, 7000, 5.8, 3), impacts=(12.0, -38.0), tone=(4200, -52.0))
     n6 = motor(53)
     f2 = motor(61, level_db=1.0, boost=(2800, 6500, 6.5, 3), impacts=(12.0, -36.0))
     normals = normals_list(nids)
-    flist = [{"id": fid, "label": lab, "check": ok(), "stored": st, "memo": "", "s": s} for fid, lab, s, _, st in faults]
+    flist = [{"id": fid, "label": lab, "check": ok(), "stored": False, "memo": "", "s": s} for fid, lab, s, _ in faults]
     order = [{"id": "R0001", "role": "normal"}, {"id": "R0002", "role": "fault"}, {"id": "R0003", "role": "normal"},
              {"id": "R0004", "role": "fault"}, {"id": "R0005", "role": "normal"}, {"id": "R0006", "role": "fault"},
              {"id": "R0007", "role": "normal"}, {"id": "R0008", "role": "fault"}, {"id": "R0009", "role": "normal"},
              {"id": "R0010", "role": "normal"}]
+    # 극좌표 지도에도 쌍이 실린다(엔진: 적용본의 녹음 + 방금 녹음 사이에서, 같은 모터끼리는 짝짓지 않는다)
+    amap = {"mode": "polar", "rings": RINGS, "points": polar_points(nids, faults), "self": None,
+            "pairs": {"near": ["R0001", "R0009"], "far": ["R0002", "R0003"]}}
     sp = setup_msg("s2", normals=normals, faults=flist, order=order,
                    unlocked={"axes": True, "compare": True, "diff_ab": True, "range": True, "sensitivity": False, "samples": True},
-                   proposal={"pos": 0, "reason": "ok"})
+                   proposal={"pos": 0, "reason": "ok"}, applied_map=amap)
     mp = {"mode": "polar", "rings": RINGS, "points": polar_points(nids, faults),
-          "self": {"id": "R0011", "label": "M11", "r": 2.6, "deg": zdir(zd(z)), "dir": True, "x": None, "y": None}, "pairs": None}
+          "self": {"id": "R0011", "label": "M11", "r": 2.6, "deg": zdir(zd(z)), "dir": True, "x": None, "y": None},
+          "pairs": {"near": ["R0011", "R0004"], "far": ["R0002", "R0003"]}}
     verdict = {"kind": "out", "hold": None, "s": 2.6, "D": 3.1, "U": 1.19, "p": 0.143, "far_ref": "N4", "far_ratio": 1.6,
                "ring_in": {"-1": False, "0": False, "1": False}}
     box = {"f_lo": 3000.0, "f_hi": 7000.0, "seg_lo": 3 + 1, "seg_hi": 11, "mean_db": 5.8, "sign": 1}   # 칸 3..10 = 구간 4..11
@@ -402,15 +414,22 @@ def build_s1n():
     nids = ["R0001", "R0002", "R0003", "R0004", "R0005", "R0006"]
     z0 = [0.6, 0.3, 0.1, 0.5, -0.3]
     ladder_z = [[0.6, 0.3, 0.4, 1.5, -0.3], [0.6, 0.3, 0.7, 2.6, -0.3], [0.6, 0.3, 1.2, 4.0, -0.3]]
+    amap = {"mode": "polar", "rings": RINGS, "points": polar_points(nids, []), "self": None,
+            "pairs": {"near": ["R0001", "R0002"], "far": ["R0004", "R0003"]}}
     sp = setup_msg("s1n", normals=normals_list(nids), order=["normal"] * 6,
                    unlocked={"axes": True, "compare": True, "diff_ab": True, "range": True, "sensitivity": True, "samples": False},
-                   proposal={"pos": None, "reason": "no_faults"})
+                   proposal={"pos": None, "reason": "no_faults"}, applied_map=amap)
     base = motor(7, level_db=-0.3)
     mp = {"mode": "polar", "rings": RINGS, "points": polar_points(nids, []),
-          "self": {"id": "R0007", "label": "M07", "r": 0.9, "deg": 20.0, "dir": False, "x": None, "y": None}, "pairs": None}
+          "self": {"id": "R0007", "label": "M07", "r": 0.9, "deg": 20.0, "dir": False, "x": None, "y": None},
+          "pairs": {"near": ["R0007", "R0005"], "far": ["R0004", "R0003"]}}
     verdict = {"kind": "in", "hold": None, "s": 0.9, "D": 1.07, "U": 1.19, "p": 0.571, "far_ref": "N4", "far_ratio": 0.56,
                "ring_in": {"-1": True, "0": True, "1": True}}
-    r = result("R0007", "M07", "test", "s1n", verdict, axes_ref(z0, NZ, seed=17), mp, diff_grid(9), None,
+    # 정상 녹음의 차이 지도 = 기준과 다른 칸이 하나도 없다('차이만' 탭의 '다른 곳이 없다' 안내를 보는 fixture)
+    dg = diff_grid(9)
+    dg["val"] = [[max(-2.9, min(2.9, v)) for v in row] for row in dg["val"]]
+    dg["flag"] = [[0] * dg["cols"] for _ in range(dg["rows"])]
+    r = result("R0007", "M07", "test", "s1n", verdict, axes_ref(z0, NZ, seed=17), mp, dg, None,
                {"normal": "R0005", "fault": None}, 20.0, disp(base), ab="/rec/R0007/ab.wav?ref=R0005")
     ladder = []
     for k, (db, s) in enumerate(((3.0, 1.5), (6.0, 2.3), (10.0, 3.4))):
@@ -435,17 +454,14 @@ def build_s1f():
     sf = {"wobble": 0.09, "tone": 1.6, "loud": 1.2, "sharp": 0.8, "perc": 1.8}
     ids = {"F1": "R0001", "F2": "R0002", "F3": "R0003", "F4": "R0004", "F5": "R0005"}
     memo = {"F1": "저음 웅웅", "F2": "모름", "F3": "모름", "F4": "덜덜거림", "F5": "쇳소리"}
-    stored = {"F2", "F5"}
-    flist = [{"id": ids[k], "label": k, "check": ok(), "stored": k in stored, "memo": memo[k], "s": None} for k in ids]
+    flist = [{"id": ids[k], "label": k, "check": ok(), "stored": False, "memo": memo[k], "s": None} for k in ids]
     sp = setup_msg("s1f", faults=flist, order=["fault"] * 5,
                    unlocked={"axes": True, "compare": True, "diff_ab": False, "range": False, "sensitivity": False, "samples": False})
     others = ["F1", "F2", "F3", "F4"]
     ax = axes_ref(fz["F5"], [fz[k] for k in others], center=cf, spread=sf, margin=False, seed=25, judge=False,
                   aux={"loud": {"mode": "delta"}})
-    for a in ax:
-        a["ref_stored"] = [k in stored for k in others]
     xy = {"F1": (-0.885, -0.664), "F3": (-0.242, 0.008), "F2": (0.170, -0.523), "F4": (0.121, 0.852)}
-    pts = [{"id": ids[k], "label": k, "role": "fault", "stored": k in stored, "r": None, "deg": None, "dir": False,
+    pts = [{"id": ids[k], "label": k, "role": "fault", "stored": False, "r": None, "deg": None, "dir": False,
             "x": xy[k][0], "y": xy[k][1]} for k in others]
     mp = {"mode": "mds", "rings": None, "points": pts,
           "self": {"id": ids["F5"], "label": "F5", "r": None, "deg": None, "dir": False, "x": 0.352, "y": -0.242},

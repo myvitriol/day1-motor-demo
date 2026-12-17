@@ -31,7 +31,8 @@ from pathlib import Path
 import numpy as np
 
 from . import config as C
-from .audio import load_audio
+from .audio import load_audio, load_head
+from .trigger import StartDetector
 
 ROLE_OF = {"normal": "normal", "fault": "fault", "inspect": "test", "noise": "noise"}
 
@@ -56,7 +57,7 @@ class Rec:
                  "stored", "memo", "source", "source_key", "analysis", "disp", "noise_info")
 
     def __init__(self, rid, label, role, audio, pre_s, trigger, t0_abs=None, check=None,
-                 stored=False, memo="", source=None, source_key=None):
+                 memo="", source=None, source_key=None):
         self.id, self.label, self.role = rid, label, role
         self.audio = np.ascontiguousarray(audio, dtype=np.float32)
         self.pre_s = float(pre_s)
@@ -64,7 +65,9 @@ class Rec:
         self.t0_abs = None if t0_abs is None else int(t0_abs)
         self.created = time.time()
         self.check = check
-        self.stored = bool(stored)
+        # 메시지 모양(견본 목록 · 지도 점의 "stored" 칸)을 깨지 않으려고 칸만 남겼다 — 늘 False 다. 값을 켜는 길은
+        # 없다(셋업의 표시 · 예시의 표시 · 예시 묶음의 표시를 모두 뺐다, 2026-12-16 피드백 E2).
+        self.stored = False
         self.memo = memo or ""
         self.source = source                    # {"kind","id","label"} — 출처(경로 아님)
         self.source_key = source_key            # 'example:<id>' · 'library:<id>' · 'file:<digest>' · None(마이크)
@@ -84,7 +87,7 @@ class Rec:
     def as_engine(self):
         """엔진 apply 의 Rec = (id, label, audio, meta). meta 의 pre_s 로 엔진이 t0 를 찾는다.
         출처를 알면 meta 'motor' 로 넘긴다 — 엔진이 같은 파일의 녹음끼리 견주지 않고 한 대로 센다."""
-        meta = {"role": self.role, "pre_s": self.pre_s, "stored": self.stored,
+        meta = {"role": self.role, "pre_s": self.pre_s,
                 "dur_s": self.dur_s, "trigger": self.trigger}
         if self.source_key is not None:
             meta["motor"] = self.source_key
@@ -100,13 +103,15 @@ class Rec:
 
 
 class Session:
-    def __init__(self, examples_dir=None, library_dir=None):
+    def __init__(self, examples_dir=None, library_dir=None, scan_library=False):
+        """scan_library = 외부 녹음마다 '재생하면 모터 시작이 저절로 잡히는가'를 미리 살핀다(_scan_library_starts) —
+        서버만 켠다. doctor · selftest 처럼 목록만 필요한 쪽은 그 시간을 쓰지 않는다."""
         self.lock = threading.RLock()
         self.t0 = time.time()
         self.examples_dir = Path(examples_dir or C.EXAMPLES_DIR)
-        self.examples = []                      # [{id, label, role, stored, note, dur_s, _path}]
-        self.presets = {}                       # name → {noise, normals, faults, stored}
-        self.library = []                       # [{id, label, dur_s, sr, _path}]
+        self.examples = []                      # [{id, label, role, kind, stored(늘 False), quiet_head, note, dur_s, _path}]
+        self.presets = {}                       # name → {noise, normals, faults}
+        self.library = []                       # [{id, label, dur_s, sr, quiet_head(true · false · 모름 None), _path}]
         self.cli_file = None                    # (label, audio) — --file 로 준 파일
         self._cli_key = None                    # 그 파일의 출처 식별자 'file:<digest>'(경로 자체는 담지 않는다)
         self._cache = OrderedDict()             # (kind, id) → audio (LRU)
@@ -116,6 +121,8 @@ class Session:
         self.session_rev = 0
         self._load_examples()
         self._load_library(library_dir)
+        if scan_library:
+            self._scan_library_starts()
         self._clear_session()
 
     # ── 초기화 ──────────────────────────────────────────────────
@@ -156,14 +163,11 @@ class Session:
 
     # ── 장부 변경 (파이프라인 스레드) ──────────────────────────
     def add_recording(self, rid, purpose, audio, pre_s, trigger, t0_abs=None, check=None,
-                      stored=None, source=None) -> Rec:
+                      source=None) -> Rec:
         with self.lock:
             role = ROLE_OF[purpose]
             label = self.preview_label(purpose)
-            if stored is None:
-                stored = bool(source and source.get("stored")) if role == "fault" else False
-            rec = Rec(rid, label, role, audio, pre_s, trigger, t0_abs, check,
-                      stored=(stored if role == "fault" else False), source=source,
+            rec = Rec(rid, label, role, audio, pre_s, trigger, t0_abs, check, source=source,
                       source_key=self._key_of(source))
             self.recs[rid] = rec
             self.order.append(rid)
@@ -268,13 +272,12 @@ class Session:
             self.session_rev += 1
             return True
 
-    def meta(self, rid, stored=None, memo=None) -> bool:
+    def meta(self, rid, memo=None) -> bool:
+        """셋업 녹음의 메모(현장에서 들은 말)를 바꾼다. 바꿀 수 있는 것은 메모뿐이다."""
         with self.lock:
             rec = self.recs.get(rid)
             if rec is None or rid not in (self.normals + self.faults):
                 return False
-            if stored is not None and rec.role == "fault":
-                rec.stored = bool(stored)
             if memo is not None:
                 rec.memo = str(memo)[:C.MEMO_MAX]
             self.setup_rev += 1
@@ -456,7 +459,7 @@ class Session:
                 if rid in self.normals:
                     order.append("normal")
                 elif rid in self.faults:
-                    order.append("stored" if self.recs[rid].stored else "fault")
+                    order.append("fault")
                 else:
                     continue
                 order_ids.append(rid)
@@ -464,13 +467,11 @@ class Session:
             prop = app.get("proposal") or {"pos": None, "reason": "none"}
 
             def row(d):                         # 적용본 한 줄 — 엔진이 이번 적용에서 낸 그대로
-                rec = self.recs.get(str(d.get("id")))
-                stored = d["stored"] if "stored" in d else (rec.stored if rec is not None else False)
                 # 안 쓴 까닭도 그대로 넘긴다: dup_of = 같은 모터의 대표 녹음 id(정상 사본, 체크 실패 아님) · reason = 검사였다면
                 # 보류됐을 이름(듣기용 견본, r86 round 2 K2 · K3). 엔진이 안 주면 null.
                 return {"id": d.get("id"), "label": d.get("label"), "s": d.get("s"),
                         "used": d.get("used", True) is not False, "check": d.get("check"),
-                        "stored": bool(stored), "dup_of": d.get("dup_of"), "reason": d.get("reason")}
+                        "stored": False, "dup_of": d.get("dup_of"), "reason": d.get("reason")}
             a_normals = [row(d) for d in (app.get("normals") or []) if isinstance(d, dict)]
             a_faults = [row(d) for d in (app.get("faults") or []) if isinstance(d, dict)]
             n_motor = app.get("n_motor")        # 엔진이 센 서로 다른 정상 모터 수(같은 파일 여러 번 = 한 대)
@@ -557,22 +558,27 @@ class Session:
                 print(f"[examples] skipped {sid}: {e}")
                 continue
             role = str(it.get("role", ""))
+            # quiet_head = 그 파일이 조용한 머리(방 소음)로 시작하는가 — 생성기가 적어 둔 값 그대로(true · false), 모르면
+            # null. 페이지가 '고르자마자 시작'을 정할 때 쓴다: false 면 파일 처음부터 담고('start'), 아니면 자동 시작을
+            # 기다린다('resume'). stored 는 manifest 에 무엇이 적혀 있든 읽지 않는다(칸만 남긴다, 늘 False).
+            qh = it.get("quiet_head")
             self.examples.append({"id": sid, "label": str(it.get("label") or sid),
                                   "role": role, "kind": _role_kind(role),
-                                  "stored": bool(it.get("stored", False)),
+                                  "stored": False,
+                                  "quiet_head": qh if isinstance(qh, bool) else None,
                                   "note": it.get("note"), "dur_s": round(dur, 3), "_path": path,
                                   "_intent": it.get("intent"), "_onset": it.get("onset_s")})
         self.presets = self._resolve_presets(presets)
 
     def _resolve_presets(self, given):
-        """예시 묶음 → {noise: id, normals: [id], faults: [id], stored: {id: bool}, stored_labels}.
-        examples.json 의 presets(항목이 id 문자열이든 {id, label, stored} 든)가 있으면 그것을, 없으면 config.PRESETS.
-        항목에 stored 가 적혀 있으면 그 값이 예시 자체의 stored 보다 우선한다."""
+        """예시 묶음 → {noise: id, normals: [id], faults: [id]}.
+        examples.json 의 presets(항목이 id 문자열이든 {id, label, …} 든)가 있으면 그것을, 없으면 config.PRESETS.
+        항목에 다른 칸(옛 manifest 의 stored 등)이 적혀 있어도 id 만 읽는다 — 묶음은 녹음에 아무 표시도 달지 않는다."""
         ids = {e["id"]: e for e in self.examples}
         out = {}
         src = given if isinstance(given, dict) and given else C.PRESETS
 
-        def norm(lst, stored):
+        def norm(lst):
             res = []
             if lst is None:
                 return res
@@ -583,22 +589,19 @@ class Session:
                 sid = x.get("id") if isinstance(x, dict) else x
                 if not sid:
                     continue
-                sid = str(sid)
-                if isinstance(x, dict) and "stored" in x:
-                    stored[sid] = bool(x["stored"])
-                res.append(sid)
+                res.append(str(sid))
             return res
 
         for name, spec in src.items():
             try:                                # 묶음 하나가 이상해도 그 묶음만 빠진다(서버 시작은 막지 않는다)
-                noise, normals, faults, stored = None, [], [], {}
+                noise, normals, faults = None, [], []
                 if isinstance(spec, dict):
                     nz = spec.get("noise")
                     noise = (nz.get("id") if isinstance(nz, dict) else nz) or None
-                    normals = norm(spec.get("normals"), stored)
-                    faults = norm(spec.get("faults"), stored)
+                    normals = norm(spec.get("normals"))
+                    faults = norm(spec.get("faults"))
                 elif isinstance(spec, list):           # id 목록이면 예시의 role 로 가른다
-                    for sid in norm(spec, stored):
+                    for sid in norm(spec):
                         e = ids.get(sid)
                         if e is None:
                             continue
@@ -608,13 +611,11 @@ class Session:
                             normals.append(sid)
                         elif e["kind"] == "fault":
                             faults.append(sid)
-                labels = set(C.PRESET_STORED.get(name, ())) if src is C.PRESETS else set()
                 out[str(name)] = {"noise": None if noise is None else str(noise), "normals": normals,
-                                  "faults": faults, "stored": stored, "stored_labels": labels}
+                                  "faults": faults}
             except Exception as e:
                 print(f"[examples] a preset entry could not be read ({type(e).__name__}) - ignored")
-        out.setdefault("clear", {"noise": None, "normals": [], "faults": [],
-                                 "stored": {}, "stored_labels": set()})
+        out.setdefault("clear", {"noise": None, "normals": [], "faults": []})
         return out
 
     def intent_of(self, sid):
@@ -677,7 +678,7 @@ class Session:
                 continue
             lid = f"L{len(self.library) + 1:02d}"
             self.library.append({"id": lid, "label": lid, "dur_s": round(inf.frames / float(sr), 3),
-                                 "sr": sr, "_path": f})
+                                 "sr": sr, "quiet_head": None, "_path": f})
         if n_low:
             print(f"[library] {n_low} file(s) recorded below {min_sr:.0f} Hz not listed - "
                   f"their top analysis bands (up to {float(C.ENG_FMAX) / 1000:g} kHz) are empty")
@@ -685,12 +686,53 @@ class Session:
         print(f"[library] {len(self.library)} file(s) listed as L01..L{len(self.library):02d} "
               f"(sorted by file name)" + (f", {n_skip} unreadable skipped" if n_skip else ""))
 
+    def _scan_library_starts(self):
+        """외부 녹음마다 quiet_head 를 채운다: 그 파일을 처음부터 재생하면 모터 시작이 저절로 잡히는가(true · false),
+        시간 안에 못 살폈거나 못 읽었으면 None(모름). 화면이 이 값으로 '고르면 바로 시작'을 정한다 — true · 모름이면 자동
+        시작을 기다리고('resume'), false 면 파일 처음부터 담는다('start'). 예시는 생성기가 적어 둔 값(examples.json)을 쓴다.
+
+        현장 녹음은 모터가 이미 도는 중에 시작한 것이 흔하다 — 그런 파일은 자동 시작이 영영 안 걸려, 고르고 기다려도
+        아무것도 담기지 않았다. 살피는 규칙은 따로 만들지 않고 실제 trigger 를 그대로 돌린다(quiet_head_of).
+        서버 시작을 LIBRARY_HEAD_BUDGET_S 보다 오래 붙잡지 않는다. 로그에는 개수만(파일 이름은 찍지 않는다)."""
+        if not self.library:
+            return
+        # 처음 한 번의 준비(scipy.signal 을 처음 불러오는 것 · 필터 설계)는 시간 상한에 넣지 않는다 — 서버를 막 띄운 직후에는
+        # 그것만으로 몇 초가 걸려, 첫 파일 하나만 살피고 나머지가 모두 '모름'으로 남았다(2026-12-17 실측).
+        try:
+            quiet_head_of(np.zeros(int(0.2 * C.SR), dtype=np.float32))
+        except Exception:
+            pass
+        t_end = time.monotonic() + float(C.LIBRARY_HEAD_BUDGET_S)
+        n_done = n_auto = n_head = n_open = n_bad = 0
+        for e in self.library:
+            if time.monotonic() >= t_end:
+                break
+            n_done += 1
+            try:
+                x, whole = load_head(e["_path"], C.LIBRARY_HEAD_SCAN_S)
+                e["quiet_head"] = quiet_head_of(x, whole)
+            except Exception:                   # 못 읽는 파일 = 모름(고르면 그때 오류로 알린다)
+                n_bad += 1
+                continue
+            n_auto += e["quiet_head"] is True
+            n_head += e["quiet_head"] is False
+            n_open += e["quiet_head"] is None
+        left = len(self.library) - n_done
+        wait = n_open + n_bad + left            # 모름으로 남은 파일 — 화면은 자동 시작을 기다린다
+        print(f"[library] start check: {n_auto} file(s) start by themselves (quiet head), {n_head} are recorded "
+              f"from the file start"
+              + (f", {wait} undecided and wait for the motor start ("
+                 + ", ".join(t for t in (f"{n_open} with no start in the first {float(C.LIBRARY_HEAD_SCAN_S):g} s" if n_open else "",
+                                         f"{n_bad} unreadable" if n_bad else "",
+                                         f"{left} not checked within {float(C.LIBRARY_HEAD_BUDGET_S):g} s" if left else "")
+                             if t) + ")" if wait else ""))
+
     def examples_payload(self):
         return [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.examples]
 
     def library_payload(self):
         return [{"id": e["id"], "label": e["label"], "dur_s": e["dur_s"],
-                 "resampled": e["sr"] != C.SR} for e in self.library]
+                 "resampled": e["sr"] != C.SR, "quiet_head": e.get("quiet_head")} for e in self.library]
 
     def find_source(self, kind, sid):
         if kind == "example":
@@ -741,12 +783,34 @@ class Session:
                 self._cache[key] = a
                 while len(self._cache) > C.LIBRARY_CACHE:
                     self._cache.popitem(last=False)
-        info = {"id": e["id"], "label": e["label"], "kind": kind,
-                "role": e.get("role"), "stored": bool(e.get("stored", False))}
+        info = {"id": e["id"], "label": e["label"], "kind": kind, "role": e.get("role")}
         return a, info
 
     def source_url(self, kind, sid):
         return f"/src/{kind}/{sid}.wav"
+
+
+def auto_start_sample(x):
+    """x(float32 @ SR, 파일의 처음부터)를 재생했을 때 모터 시작 trigger 가 거는 자리(sample) 또는 None.
+    파이프라인이 파일을 고르고 재생한 직후에 하는 것과 같은 순서로 실제 trigger 를 돌린다: 새 입력이라 방 소음 기준이
+    비어 있고(_on_source_switch 의 reset), 재생을 누르면 먼저 조용함을 요구하며(_on_resumed 의 hold), 전환 경계 뒤
+    TRIG_SWITCH_GUARD_S 는 보지 않는다. trigger 를 고치지 않고 부르기만 한다 — 그 규칙이 바뀌면 이 답도 같이 바뀐다."""
+    det = StartDetector()
+    det.trigger.hold()
+    return det.feed(0, x, int(round(C.TRIG_SWITCH_GUARD_S * C.SR)))
+
+
+def quiet_head_of(x, whole=True):
+    """이 소리를 파일로 재생하면 모터 시작이 저절로(쓸 만한 자리에서) 잡히는가 → True · False · None(모름).
+    whole = x 가 파일 전체인가(False = 앞부분만 읽었다).
+    - 잡힌다 → True. 다만 잡힌 자리 뒤에 남은 소리가 한 번 녹음의 최소 길이(REC_MIN_S)보다 짧으면 False — 파일 끝
+      가까이의 level 변화에 걸린 것이라 그 녹음은 '짧음'으로 보류된다. 파일 처음부터 담는 쪽이 낫다.
+    - 끝까지 안 잡힌다 → False(모터가 이미 도는 중에 시작한 녹음 · 머리가 너무 짧은 녹음).
+    - 앞부분만 읽었는데 안 잡혔다 → None(더 뒤에서 시작할 수도 있다 — 자동 시작을 기다리게 둔다)."""
+    t0 = auto_start_sample(x)
+    if t0 is None:
+        return False if whole else None
+    return bool(not whole or (len(x) - int(t0)) >= C.REC_MIN_S * C.SR)
 
 
 def _noise_db(ni):

@@ -1,13 +1,18 @@
 "use strict";
 /* setup — 셋업 화면(같은 문서의 두 번째 화면). 방 소음 · 정상 모터 · 불량 모터를 한 대씩 녹음하고
    '데모 화면에 적용' 으로 데모 화면의 기준을 바꾼다. 무엇이 켜지는지(unlocked)는 서버가 정한다.
-   메모는 현장에서 들은 말 그대로 — 서버로만 보내고 저장소 파일에는 남지 않는다. */
+   메모는 현장에서 들은 말 그대로 — 서버로만 보내고 저장소 파일에는 남지 않는다.
+   녹음은 마이크로만 한다: 입력이 파일(예시 · 외부 녹음)이면 녹음 단추 대신 '골라서 추가'(어느 파일을 넣을지 고른다)가 카드의
+   주된 동작이다 — 예전에는 '한 대 더' 가 데모용으로 골라 둔 예시 파일을 말없이 다시 녹음했다.
+   기다림은 늘 보인다: 적용 · 예시 시나리오 · 파일 넣기(서버 busy)와 녹음 중에는 그 일을 적고, 그동안 못 누르는 단추는 누르면 까닭을 알린다. */
 const SU={edit:null, pending:false};
 
 function acceptSetup(m,force){
   if(!m) return false;
   if(!force&&m.setup_rev!=null&&S.setupRev!=null&&m.setup_rev<S.setupRev&&(m.applied_rev==null||m.applied_rev<=S.appliedRev)) return false;
   S.setup=m;
+  /* 셋업 작업 중 표시: busy 가 실려 오면 그대로, 끝났으면(busy 없음) 방금 누른 요청의 표시(S.wait)도 내린다 */
+  if(m.busy!==undefined){ S.busy=m.busy||null; if(!m.busy) S.wait=null; }
   if(m.setup_rev!=null) S.setupRev=m.setup_rev;
   if(m.applied_rev!=null) S.appliedRev=m.applied_rev;
   if(SU.edit&&!(m.normals||[]).concat(m.faults||[]).some(x=>x.id===SU.edit)) SU.edit=null;
@@ -24,21 +29,44 @@ function busyText(role){
   if(ph==="capturing") return L("busyCap")(nf(cap&&fin(cap.t_s)?cap.t_s:0,1),nf(cap&&fin(cap.dur_s)?cap.dur_s:(role==="noise"?noiseS():recDur()),0));
   return L("busyAna");
 }
+const micOn=()=>!!(S.device&&S.device.kind==="mic");
+/* 지금 셋업 동작을 걸 수 없는 까닭(없으면 null): 셋업 작업이 돌고 있다 · 다른 녹음이 끝나지 않았다 */
+function setupWhy(){
+  const bk=busyKind(); if(bk) return L("whyBusy")(busyTx(bk));
+  return setupRecOn()?L("whyRec"):null;
+}
+const whyAttr=why=>why?` aria-disabled="true" data-why="${esc(why)}"`:"";
+/* 녹음 단추 — 입력이 마이크일 때만. 이 카드가 녹음 중이면 그 진행을, 아니면 단추를 낸다(지금 안 되면 누를 때 까닭을 알린다) */
 function recBtn(role,label,primary,wide){
   const bt=busyText(role);
   if(bt) return `<span class="addbtn busy">${ICON.rec}<span id="busyTx">${esc(bt)}</span></span><button class="linkbtn" data-act="cancel">${esc(L("cancel"))}</button>`;
-  const other=isLivePhase()&&!S.paused&&S.purpose&&S.purpose!=="inspect";
-  return `<button class="addbtn${primary?" primary":""}"${wide?' style="width:100%;justify-content:center"':""} data-act="rec" data-role="${role}"${other?" disabled":""}>${wide?"":ICON.plus}${esc(label)}</button>`;
+  if(!micOn()) return "";
+  return `<button class="addbtn${primary?" primary":""}"${wide?' style="width:100%;justify-content:center"':""} data-act="rec" data-role="${role}"${whyAttr(setupWhy())}>${wide?"":ICON.plus}${esc(label)}</button>`;
+}
+/* 이 카드의 녹음이 어느 입력으로 되는지 한 줄(E1). 자세한 안내는 마우스를 올리면. */
+function srcLine(){
+  const d=S.device||{}, mics=(S.inputs||[]).some(x=>x&&x.index>=0);
+  let ico, tx, tip;
+  if(d.kind==="mic"){ ico=ICON.mic; tx=L("srcMic")(d.label||d.name||L("mic")); tip=L("srcMicTip"); }
+  else if(d.kind==="file"){ ico=ICON.file; tx=L("srcFile")(srcLabel(devSrc(d)||S.curSrc)||d.label||L("fileSrc")); tip=mics?L("srcPickMic"):L("srcNoMic"); }
+  else{ ico=ICON.info; tx=L("srcNone"); tip=mics?L("srcPickMic"):L("srcNoMic"); }
+  return `<div class="srcline" title="${esc(tip)}">${ico}<span>${esc(tx)}</span></div>`;
 }
 /* stream 10Hz 마다 — 녹음 중인 카드의 진행 글자만 바꾼다 */
 function paintSetupBusy(){
   const el=document.getElementById("busyTx"); if(!el) return;
   for(const role of ["noise","normal","fault"]){ const t=busyText(role); if(t){ el.textContent=t; return; } }
 }
+/* 파일을 골라 셋업에 넣는 칸(예시 · 외부 녹음 · --file 로 준 파일). 입력이 마이크가 아니면 이것이 카드의 주된 동작이다(primary).
+   흘려서 녹음하지 않고 그 파일을 바로 넣는다(서버 import). */
 function importSel(role){
   const ex=(S.sources.examples||[]).filter(x=>x&&x.role===role), lib=role==="noise"?[]:(S.sources.library||[]);
-  if(!ex.length&&!lib.length) return "";
-  let h=`<select class="imp" data-role="${role}" aria-label="${esc(L("impPh"))}"><option value="">${esc(L("impPh"))}</option>`;
+  const ds=fileDev()?devSrc(S.device):null, cli=role!=="noise"&&ds&&ds.kind==="file"?ds:null;      /* --file 로 준 파일이 지금 입력 */
+  if(!ex.length&&!lib.length&&!cli) return "";
+  const primary=!micOn()&&!busyText(role), why=setupWhy(), imp=busyKind()==="import";
+  const ph=imp?busyTx("import"):L(primary?"impPick":"impPh")(lib.length>0||!!cli);
+  let h=`<select class="imp${primary?" primary":""}" data-role="${role}" aria-label="${esc(ph)}" title="${esc(why||L("impTip"))}"${whyAttr(why)}><option value="">${esc(ph)}</option>`;
+  if(cli) h+=`<option value="file:${esc(cli.id!=null?cli.id:"0")}">${esc(L("impCli")(S.device.label||L("fileSrc")))}</option>`;
   /* 예시 이름은 입력 메뉴와 같게 파일 id + 설명(exTitle) — examples.json 의 F 번호는 셋업 칩의 F 번호와 다를 수 있다 */
   if(ex.length) h+=`<optgroup label="${esc(L("mEx"))}">`+ex.map(x=>`<option value="example:${esc(x.id)}">${esc(exTitle(x))}</option>`).join("")+`</optgroup>`;
   if(lib.length) h+=`<optgroup label="${esc(L("mLib"))}">`+lib.map(x=>`<option value="library:${esc(x.id)}">${esc(x.label||x.name||x.id)}</option>`).join("")+`</optgroup>`;
@@ -107,8 +135,8 @@ function noiseCard(sp){
   let inner;
   if(!done) inner=`<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAriaNone"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5" stroke-dasharray="5 5"/>`+
     `<text x="${NZ_W/2}" y="${NZ_H/2+4}" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("notMeasured"))}</text>${noiseAxis()}</svg>`+
-    `<span style="font-size:14px">${esc(L("noiseWhy"))}</span><div class="wrap6" style="margin-top:auto">${recBtn("noise",L("recNoise")(nf(noiseS(),0)),true)}${importSel("noise")}</div>`;
-  else inner=noiseSvg(n)+noiseLines(n)+`<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("reNoise")(nf(noiseS(),0)),false,!capFor("noise"))}</div>`;
+    `<span style="font-size:14px">${esc(L("noiseWhy"))}</span><div class="wrap6" style="margin-top:auto">${recBtn("noise",L("recNoise")(nf(noiseS(),0)),true)}${importSel("noise")}</div>${srcLine()}`;
+  else inner=noiseSvg(n)+noiseLines(n)+`<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("reNoise")(nf(noiseS(),0)),false,!capFor("noise"))}${micOn()?"":importSel("noise")}</div>${srcLine()}`;
   return card(1,L("cNoise"),done?badgeH(L("bDone"),"done"):badgeH(L("bNotYet"),"amber"),L("leadNoise")(nf(noiseS(),0)),inner,"");
 }
 
@@ -137,14 +165,14 @@ function dupOf(x){
 function chipBtn(x,role,mark){
   const chk=role==="fault"?x.check:normalCheck(x), bad=!!(chk&&chk.ok===false);
   const dup=role==="fault"||bad?null:dupOf(x);
-  const dot=role==="fault"?(x.stored?'<span class="dr"></span>':'<span class="dn" style="background:#c2570c"></span>'):'<span class="dn" style="background:#2f5d8a"></span>';
-  const tail=role==="fault"?(x.memo?`<span class="memo">${esc(x.memo)}</span>`:(x.stored?`<span class="memo">${esc(L("stored"))}</span>`:"")):(bad?`<span class="memo">${esc(L("chkFail"))}</span>`:"");
+  const dot=`<span class="dn" style="background:${role==="fault"?"#c2570c":"#2f5d8a"}"></span>`;
+  const tail=role==="fault"?(x.memo?`<span class="memo">${esc(x.memo)}</span>`:""):(bad?`<span class="memo">${esc(L("chkFail"))}</span>`:"");
   const tip=bad?checkTx(chk):dup?L("dupTip")(dup===true?"":labelOf(dup))+" · "+L("chipTip"):L("chipTip");
   return `<button class="ubtn${mark?" mark":""}${bad?" bad":""}${SU.edit===x.id?" sel":""}" data-act="chip" data-id="${esc(x.id)}" title="${esc(tip)}">${dot}${esc(x.label)}${tail}</button>`;
 }
 function editorHtml(x,role){
   const id=esc(x.id);
-  if(role==="fault") return `<div class="editor"><b>${esc(x.label)}</b><label><input type="checkbox" data-meta="stored" data-id="${id}"${x.stored?" checked":""}>${esc(L("stored"))}</label>`+
+  if(role==="fault") return `<div class="editor"><b>${esc(x.label)}</b>`+
     `<input type="text" maxlength="40" placeholder="${esc(L("memoPh"))}" value="${esc(x.memo||"")}" data-meta="memo" data-id="${id}">`+
     `<button data-act="memoSave" data-id="${id}">${esc(L("save"))}</button><button data-act="playRec" data-id="${id}">${esc(L("listen"))}</button>`+
     `<button class="del" data-act="delRec" data-id="${id}">${esc(L("delete"))}</button></div>`;
@@ -180,7 +208,7 @@ function normalCard(sp){
   const thr=`<div class="thr"><span><span class="mono">${esc(L("n1"))}</span><span>${esc(L("unl1"))}</span></span><span><span class="mono">${esc(L("n5"))}</span><span>${esc(L("thr5"))}</span></span></div>`;
   if(!n){
     const inner=`<div class="empty amber"><b>${esc(L("noNormalT"))}</b><span>${esc(L("noNormalTx"))}</span>`+
-      `<div class="wrap6">${recBtn("normal",L("recNormal"),true)}<span class="note">${esc(L("normalHint"))}</span>${importSel("normal")}</div></div>${thr}`;
+      `<div class="wrap6">${recBtn("normal",L("recNormal"),true)}${micOn()?`<span class="note">${esc(L("normalHint"))}</span>`:""}${importSel("normal")}</div>${srcLine()}</div>${thr}`;
     return card(2,L("cNormal"),badgeH(L("b0"),"amber"),L("leadNormal"),inner,"dashed");
   }
   const isBad=x=>{ const c=normalCheck(x); return !!(c&&c.ok===false); };
@@ -188,7 +216,7 @@ function normalCard(sp){
   const refList=okList.filter(x=>!dupOf(x));          /* 기준 계산에 들어간 모터 — 같은 모터의 복사본은 점 · 대수에 한 번만(K3) */
   const open=dm.nN>=5;                                 /* 판정이 열리는 것은 모터 5대부터 */
   let far=null; if(open) for(const x of refList) if(fin(x.s)&&(!far||+x.s>+far.s)) far=x;
-  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"normal",far&&x.id===far.id)).join("")}${recBtn("normal",L("recMore"),false)}${importSel("normal")}</div>`;
+  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"normal",far&&x.id===far.id)).join("")}${recBtn("normal",L("recMore"),false)}${importSel("normal")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"normal");
   inner+=spreadStrip(refList);
   /* 녹음 n개 · 모터 m대 — 적용본이 복사본을 알려 줬으면 그것으로, 아니면 서버가 센 초안의 모터 수로 */
@@ -212,10 +240,10 @@ function faultCard(sp){
   const list=sp.faults||[], m=list.length, nN=draftMotors(sp).nN;
   if(!m){
     const inner=`<div class="empty"><b>${esc(nN>=5?L("noFaultT2"):L("noFaultT"))}</b><span>${esc(nN>=5?L("fEmptyS1n"):L("fEmpty"))}</span>`+
-      `<div class="wrap6">${recBtn("fault",L("recFault"),false)}<span class="note">${esc(L("faultHint"))}</span>${importSel("fault")}</div></div>`;
+      `<div class="wrap6">${recBtn("fault",L("recFault"),false)}${micOn()?`<span class="note">${esc(L("faultHint"))}</span>`:""}${importSel("fault")}</div>${srcLine()}</div>`;
     return card(3,L("cFault"),badgeH(L("bNone"),"gray"),L("leadFault"),inner,"");
   }
-  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}${recBtn("fault",L("recMore"),false)}${importSel("fault")}</div>`;
+  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}${recBtn("fault",L("recMore"),false)}${importSel("fault")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"fault");
   if(nN>=5){
     const pos=S.dial.pos, ring=ringOf(pos), withS=list.filter(x=>fin(x.s));
@@ -230,12 +258,10 @@ function faultCard(sp){
     let tx=L("frF")(m);
     if(pr&&pr.near&&pr.far&&pr.near.length===2&&pr.far.length===2){
       const a=labelOf(pr.near[0]), b=labelOf(pr.near[1]);
-      tx=L("sentPairs")(a,b,labelOf(pr.far[0]),labelOf(pr.far[1]))+(storedOf(pr.near[0])&&storedOf(pr.near[1])?" "+L("sentPairStored")(a,b):"")+" "+L("frFnote");
+      tx=L("sentPairs")(a,b,labelOf(pr.far[0]),labelOf(pr.far[1]))+" "+L("frFnote");
     }
     inner+=`<div class="rbox orange"><b>${esc(L("frHeadF"))}</b><span>${esc(tx)}</span></div>`;
   }
-  const stored=list.filter(x=>x.stored).map(x=>x.label);
-  if(stored.length) inner+=`<div class="rbox amber"><b>${esc(L("frStoredH")(stored.join(" · ")))}</b><span>${esc(L("frStored"))}</span></div>`;
   const bad=list.filter(x=>x.check&&x.check.ok===false);
   inner+=`<span class="note" style="margin-top:auto">${esc(bad.length?L("fChkSome")(bad.length):L("fChk")(m))}</span>`;
   return card(3,L("cFault"),badgeH(L("bFaults")(m),"orange"),L("leadFault"),inner,"orange");
@@ -249,16 +275,16 @@ function tile(on,title,cond,why){
 function orderStrip(sp){
   const ord=Array.isArray(sp.order)?sp.order:[], nN=(sp.normals||[]).length, nF=(sp.faults||[]).length;
   if(!ord.length||!nN||!nF) return "";
-  const roles=ord.map(o=>{ const role=typeof o==="string"?o:(o&&o.role); const id=o&&typeof o==="object"?o.id:null;
-    return {role, stored:role==="stored"||(role==="fault"&&id!=null&&storedOf(id))}; }).filter(o=>o.role==="normal"||o.role==="fault"||o.role==="stored");
-  const sq=roles.map(o=>o.role==="normal"?'<i style="background:#2f5d8a"></i>':o.stored?'<i style="box-sizing:border-box;border:3px solid #c2570c;background:#fff"></i>':'<i style="background:#c2570c"></i>').join("");
+  /* 서버의 order 는 역할 이름(normal · fault)이다. 옛 서버가 주던 'stored' 도 불량으로 그린다(따로 가르지 않는다) */
+  const roles=ord.map(o=>{ const role=typeof o==="string"?o:(o&&o.role); return {role:role==="stored"?"fault":role}; })
+    .filter(o=>o.role==="normal"||o.role==="fault");
+  const sq=roles.map(o=>o.role==="normal"?'<i style="background:#2f5d8a"></i>':'<i style="background:#c2570c"></i>').join("");
   const fi=roles.map(o=>o.role!=="normal");
   const firstF=fi.indexOf(true), lastF=fi.lastIndexOf(true);
   const alt=roles.some((o,i)=>o.role==="normal"&&i<lastF)&&roles.some((o,i)=>o.role==="normal"&&i>firstF);
   const leg=`<span style="display:inline-flex;align-items:center;gap:10px;font-size:12px;color:#625f62">`+
     `<span style="display:inline-flex;align-items:center;gap:5px"><i style="width:10px;height:10px;border-radius:2px;background:#2f5d8a;display:inline-block"></i>${esc(L("legN"))}</span>`+
-    `<span style="display:inline-flex;align-items:center;gap:5px"><i style="width:10px;height:10px;border-radius:2px;background:#c2570c;display:inline-block"></i>${esc(L("legF"))}</span>`+
-    `<span style="display:inline-flex;align-items:center;gap:5px"><i style="box-sizing:border-box;width:10px;height:10px;border-radius:2px;border:2.5px solid #c2570c;background:#fff;display:inline-block"></i>${esc(L("stored"))}</span></span>`;
+    `<span style="display:inline-flex;align-items:center;gap:5px"><i style="width:10px;height:10px;border-radius:2px;background:#c2570c;display:inline-block"></i>${esc(L("legF"))}</span></span>`;
   return `<div class="order"><b>${esc(L("orderT"))}</b><span class="sq">${sq}</span>${leg}`+
     (alt?`<span class="ok">${ICON.check}${esc(L("orderAlt"))}</span>`:`<span class="bad">${ICON.warn}${esc(L("orderBlock"))}</span>`)+
     `<span class="note">${esc(L("orderNote"))}</span></div>`;
@@ -279,12 +305,16 @@ function applyCard(sp){
   else if(nN<5){ t=L("sumFew")(nN,nF); tx=L("sumFewTx")(5-nN); }
   else if(!nF){ t=L("sumN")(nN); tx=L("sumNTx")(nN); }
   else{ t=L("sumNF")(nN,nF); tx=L("sumNFTx")(nN); }
-  const btn=dirty?`<button class="bigbtn" data-act="apply">${esc(L("btnApply"))}${ICON.arrow}</button>`
-                 :`<button class="bigbtn" data-act="closeSetup">${esc(L("btnBack"))}${ICON.arrow}</button>`;
+  /* 적용 · 예시 시나리오가 도는 동안은 단추 자리에 그 일을 적는다. 녹음이 끝나지 않았으면 적용 단추를 누를 때 까닭을 알린다
+     (서버는 그동안 적용을 받지 않는다 — 예전에는 화면만 데모로 넘어가고 아무 일도 없었다) */
+  const bk=busyKind(), why=setupWhy();
+  const btn=bk==="apply"||bk==="preset"?`<span class="bigbtn busy">${ICON.spin}${esc(busyTx(bk))}</span>`
+    :dirty?`<button class="bigbtn" data-act="apply"${whyAttr(why)}>${esc(L("btnApply"))}${ICON.arrow}</button>`
+          :`<button class="bigbtn" data-act="closeSetup">${esc(L("btnBack"))}${ICON.arrow}</button>`;
   return `<section class="card wide" aria-label="${esc(L("tilesT"))}"><div class="ch"><h2>${esc(L("tilesT"))}</h2><span class="sub">${esc(L("tilesSub"))}</span></div>`+
     `<div class="tiles">${tiles}</div>${orderStrip(sp)}`+
     `<div class="applyrow"><div class="sum"><b>${esc(t)}</b><span>${esc(tx)}${dirty&&S.setup&&S.setup.applied?" "+esc(L("notApplied")):""}</span></div>`+
-    `<button class="linkbtn" data-act="setupReset">${esc(L("setupReset"))}</button>${btn}</div></section>`;
+    `<button class="linkbtn" data-act="setupReset"${whyAttr(why)}>${esc(L("setupReset"))}</button>${btn}</div></section>`;
 }
 function renderSetup(){
   const el=$("viewSetup"); if(!el||S.view!=="setup") return;
@@ -294,31 +324,37 @@ function renderSetup(){
   SU.pending=false;
   const sp=S.setup||{normals:[],faults:[],noise:{done:false},unlocked:{axes:true},order:[]};
   el.innerHTML=`<div class="shead"><h1>${esc(L("sHead"))} <span>${esc(L("sTime"))}</span></h1>`+
-    `<div class="presets"><span>${esc(L("presetsK"))}</span>${presetNames().map(n=>`<button data-act="preset" data-v="${n}">${esc(L("preset_"+n))}</button>`).join("")}</div>`+
+    `<div class="presets">${busyKind()?`<span class="sbusy">${ICON.spinSm}${esc(busyTx(busyKind()))}</span>`:""}<span>${esc(L("presetsK"))}</span>${presetBtns()}</div>`+
     `<p>${esc(L("sLead"))}</p></div>`+
     `<div class="scards">${noiseCard(sp)}${normalCard(sp)}${faultCard(sp)}</div>${applyCard(sp)}`;
 }
 document.addEventListener("focusout",e=>{ if(SU.pending&&e.target&&e.target.matches&&e.target.matches('#viewSetup input[type="text"]')) setTimeout(renderSetup,0); });
 
-/* 셋업 녹음 — 서버가 그 역할로 녹음을 건다(예시 파일이 입력이면 파일도 흐른다 → 소리도 이 클릭에서 같이 시작) */
-ACT.rec=el=>{ SU.edit=null; const role=el.dataset.role, snd=role!=="noise";
-  const rw=rewindIfEnded(snd);                      /* 끝난 파일이면 처음부터 다시 흘린 뒤 녹음을 건다 */
-  if(send({cmd:"setup",action:"record",role})&&snd&&!rw) resumeMonitor(); };
+/* 셋업 녹음 — 서버가 그 역할로 녹음을 건다. 마이크로만: 입력이 파일이면 단추가 없고(카드의 '골라서 추가'), 그사이 입력이
+   바뀌었으면 알리고 그만둔다. 눌렀다는 것이 바로 보이게 화면을 먼저 '기다리는 중' 으로 바꾼다(서버 답은 0.1 s 안에 온다 —
+   서버가 받지 않으면 오류와 다음 status 가 되돌린다). */
+ACT.rec=el=>{ SU.edit=null; const role=el.dataset.role;
+  if(!micOn()){ toast(L("whyNoMic")); renderSetup(); return; }
+  if(!send({cmd:"setup",action:"record",role})) return;
+  S.lastToggle=Date.now(); S.paused=false; S.phase="armed"; S.purpose=role; liveReset();
+  renderAll(); markStatic(); };
 ACT.chip=el=>{ SU.edit=SU.edit===el.dataset.id?null:el.dataset.id; renderSetup(); };
 ACT.delRec=el=>{ const id=el.dataset.id; if(!confirm(L("cfDelete")(labelOf(id)))) return; SU.edit=null; send({cmd:"setup",action:"delete",id}); };
 ACT.memoSave=el=>{ const id=el.dataset.id;
   const inp=[...document.querySelectorAll('#viewSetup input[data-meta="memo"]')].find(x=>x.dataset.id===id);
   send({cmd:"setup",action:"meta",id,memo:(inp?inp.value:"").slice(0,40)}); toast(L("saved")); };
 ACT.playRec=el=>playUrl(`/rec/${encodeURIComponent(el.dataset.id)}.wav`,el);
-/* '데모 화면에 적용' — 서버가 적용하고 setup 스냅숏으로 답한다. 화면은 바로 데모로 돌아간다. */
-ACT.apply=()=>{ send({cmd:"setup",action:"apply"}); setView("demo"); };
+/* '데모 화면에 적용' — 서버가 적용하고 setup 스냅숏으로 답한다. 화면은 바로 데모로 돌아가고, 서버가 기준을 계산하는 동안
+   머리의 셋업 버튼과 지도 카드 머리에 '적용하는 중…' 이 뜬다. */
+ACT.apply=()=>{ if(!send({cmd:"setup",action:"apply"})) return; setWait("apply"); setView("demo"); };
 ACT.setupReset=()=>{ if(confirm(L("cfSetupReset"))){ SU.edit=null; send({cmd:"setup",action:"reset"}); } };
 document.addEventListener("change",e=>{
   const t=e.target; if(!t||!t.matches) return;
-  if(t.matches('#viewSetup input[data-meta="stored"]')) send({cmd:"setup",action:"meta",id:t.dataset.id,stored:!!t.checked});
-  else if(t.matches("#viewSetup select.imp")&&t.value){
-    const i=t.value.indexOf(":"), kind=t.value.slice(0,i), id=t.value.slice(i+1);
-    send({cmd:"setup",action:"import",role:t.dataset.role,kind,id}); t.value="";
+  if(t.matches("#viewSetup select.imp")&&t.value){
+    const i=t.value.indexOf(":"), kind=t.value.slice(0,i), id=t.value.slice(i+1), why=t.dataset.why;
+    t.value="";
+    if(t.getAttribute("aria-disabled")==="true"){ if(why) toast(why); return; }     /* 지금은 못 넣는다 — 까닭을 알린다 */
+    if(send({cmd:"setup",action:"import",role:t.dataset.role,kind,id})){ setWait("import"); renderAll(); }
   }
 });
 document.addEventListener("keydown",e=>{

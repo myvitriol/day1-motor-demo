@@ -134,8 +134,10 @@ def make_file_source(ring, session, spec, on_error, gate_open=False):
                       url=session.source_url(kind, sid), gate_open=gate_open)
 
 
-def make_pipeline(args, emit, examples_dir=None):
-    session = Session(examples_dir=examples_dir, library_dir=getattr(args, "library", None))
+def make_pipeline(args, emit, examples_dir=None, scan_library=False):
+    # scan_library: 외부 녹음의 '재생하면 모터 시작이 저절로 잡히는가'를 미리 살핀다 — 서버(serve)만 켠다
+    session = Session(examples_dir=examples_dir, library_dir=getattr(args, "library", None),
+                      scan_library=scan_library)
     spec = None
     if args.source == "file":
         try:
@@ -174,9 +176,9 @@ def make_pipeline(args, emit, examples_dir=None):
 AXIS_KEYS = ("wobble", "tone", "loud", "sharp", "perc")
 # 의도한 축(ENGINE_v1 §9): 그 축이 '점선 밖'에 **포함**되면 된다(그 축만일 필요는 없음)
 SELFTEST_EXPECT_AXES = {"fault_tick": ("perc",), "fault_tone": ("tone",), "fault_hiss": ("sharp",),
-                        "fault_stored": ("loud", "perc")}
+                        "fault_loud": ("loud", "perc")}
 SELFTEST_NEED = (["room_noise"] + [f"normal_{i:02d}" for i in range(1, 9)]
-                 + ["fault_tick", "fault_tone", "fault_hiss", "fault_stored", "fault_faint"])
+                 + ["fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint"])
 
 
 def result_schema_problems(r) -> list:
@@ -211,6 +213,11 @@ def result_schema_problems(r) -> list:
     m = r.get("map") or {}
     if m.get("mode") not in ("polar", "mds", "empty"):
         bad.append(f"bad map.mode {m.get('mode')!r}")
+    pr = m.get("pairs")
+    if pr is not None and not (isinstance(pr, dict) and all(
+            isinstance(pr.get(k), list) and len(pr[k]) == 2 and all(isinstance(i, str) for i in pr[k])
+            for k in ("near", "far"))):
+        bad.append("map.pairs must be null or {near: [id, id], far: [id, id]}")
     d = r.get("disp") or {}
     for k in ("env", "spec", "cols", "rows", "hop_s", "t0_col", "f_lo", "f_hi"):
         if k not in d:
@@ -314,7 +321,7 @@ def selftest(args):
         out = []
         for sid, lab in zip(ids, labels):
             a = load(sid)
-            out.append((f"ST_{sid}", lab, a, {"role": role, "pre_s": C.REC_PRE_S, "stored": False,
+            out.append((f"ST_{sid}", lab, a, {"role": role, "pre_s": C.REC_PRE_S,
                                               "dur_s": round(len(a) / C.SR, 3), "trigger": "import"}))
         return out
 
@@ -334,7 +341,7 @@ def selftest(args):
         noise = load("room_noise")
         n_ids = [f"normal_{i:02d}" for i in range(1, 7)]
         normals = mk(n_ids, "normal", [f"N{i}" for i in range(1, 7)])
-        f_ids = ["fault_tick", "fault_tone", "fault_stored", "fault_faint"]
+        f_ids = ["fault_tick", "fault_tone", "fault_loud", "fault_faint"]
         faults = mk(f_ids, "fault", [f"F{i}" for i in range(1, 5)])
         pre = C.REC_PRE_S
         schema_bad = []
@@ -385,7 +392,7 @@ def selftest(args):
 
         def c_faults():
             got = []
-            for sid in ("fault_tick", "fault_tone", "fault_hiss", "fault_stored"):
+            for sid in ("fault_tick", "fault_tone", "fault_hiss", "fault_loud"):
                 r = ana(sid, sid)
                 got.append((sid, kind(r), (r.get("verdict") or {}).get("s")))
             return all(k == "out" for _, k, _ in got), " ".join(
@@ -447,12 +454,40 @@ def selftest(args):
             return ok, f"state={info.get('state')} verdict={kind(r)} proposal={prop.get('pos')}/{prop.get('reason')}"
         run_check("normals + faults (s2)", c_s2)
 
+        def c_pairs():
+            # 닮은 쌍 · 다른 쌍은 범위 판정(지도 = polar)에서도 나온다 — 적용된 녹음 + 이 녹음, 같은 모터끼리는 짝 없음
+            info = eng.apply(noise, normals, faults)
+            ids = {x[0] for x in normals + faults}
+            pa = (info.get("map") or {}).get("pairs") or {}
+            r = ana("normal_07", "M07")
+            pr = (r.get("map") or {}).get("pairs") or {}
+            own = "ST_T_normal_07"
+
+            def two(p, allowed):
+                return all(len(set(p.get(k) or [])) == 2 and set(p[k]) <= allowed for k in ("near", "far"))
+            ok = ((info.get("map") or {}).get("mode") == "polar" and (r.get("map") or {}).get("mode") == "polar"
+                  and two(pa, ids) and two(pr, ids | {own}))
+            return ok, f"applied near={pa.get('near')} far={pa.get('far')}; with the take near={pr.get('near')} far={pr.get('far')}"
+        run_check("pairs in range verdict", c_pairs)
+
         def c_variants():
             eng.apply(noise, normals, [])
             v = eng.variants("ST_T_normal_07", load("normal_07"), pre)
             dbs = [x.get("db") for x in (v.get("ladder") or [])]
             return len(dbs) == 3, f"ladder dB={dbs}"
         run_check("sensitivity variants", c_variants)
+
+        def c_heads():
+            # 외부 녹음에 쓰는 '재생하면 모터 시작이 저절로 잡히는가'(실제 trigger 를 파일에 돌려 본다)가, 생성기가
+            # 적어 둔 조용한 머리 여부와 예시 전부에서 같아야 한다 — 화면은 이 값으로 '고르면 바로 시작'을 정한다
+            from .session import quiet_head_of
+            want = {e["id"]: e.get("quiet_head") for e in st.examples if e["kind"] in ("normal", "fault")}
+            got = {sid: quiet_head_of(load(sid)) for sid in want}
+            bad = [f"{sid}: {got[sid]} (manifest {want[sid]})" for sid in want if got[sid] is not want[sid]]
+            no_head = sorted(sid for sid, v in got.items() if v is False)
+            return (not bad and len(want) == 13 and bool(no_head),
+                    "; ".join(bad) or f"{len(want)} files agree with the manifest, no quiet head: {', '.join(no_head)}")
+        run_check("file start check", c_heads)
 
         def c_live():
             x = load("normal_07")[int(3 * C.SR):int(4 * C.SR)]
@@ -757,7 +792,7 @@ def serve(args):
                 clients.pop(ws, None)
             senders.pop(ws, None)
 
-    ring, eng, session, ctrl, src, slicer = make_pipeline(args, emit)
+    ring, eng, session, ctrl, src, slicer = make_pipeline(args, emit, scan_library=True)
     nonlocal_src = {"src": src}                # 장치 전환 시 최신 소스 추적
     dev_lock = asyncio.Lock()                  # 전환 직렬화 (PortAudio 호출은 스레드로)
     rings = {str(k): v for k, v in C.DIAL_RINGS.items()}
@@ -783,6 +818,9 @@ def serve(args):
                          "db_hi": C.DISP_DB_HI, "nfft": C.DISP_NFFT, "g": C.DISP_HOP},
                 "dial": {"pos": st["dial"], "rings": rings,
                          "names": {str(k): v for k, v in C.DIAL_NAMES.items()}, "example": True},
+                # A/B · 쌍 듣기 파일(/rec/<id>/ab.wav)의 짜임: A part_s 초 → B part_s 초를 repeat 번(Engine.ab_audio).
+                # 페이지가 재생 위치로 '지금 어느 쪽이 나는지'를 표시한다 — 숫자를 페이지에 따로 적어 두지 않게 여기서 준다.
+                "ab": {"part_s": float(C.AB_PART_S), "repeat": int(C.AB_REPEAT)},
                 "paused": st["paused"], "rev": st["rev"], "phase": st["phase"],
                 "purpose": st["purpose"], "lead_s": C.NOW_LEAD_S,
                 "setup": session.setup_snapshot(busy=ctrl._busy),
@@ -1142,9 +1180,10 @@ def serve(args):
             nonlocal_src["src"] = ns
             raise RuntimeError("new input failed; no input active")
 
-    async def _switch(want, clear=False):
+    async def _switch(want, clear=False) -> bool:
         """입력 전환. clear=True(다른 입력을 골랐다)면 이전 모터의 판정을 내린다 — 대기 화면의 새 입력
-        이름 옆에 앞 모터의 '정상 범위 안'이 남아 있었다(r86 F14). 같은 파일 다시 재생(replay)은 그대로 둔다."""
+        이름 옆에 앞 모터의 '정상 범위 안'이 남아 있었다(r86 F14). 같은 파일 다시 재생(replay)은 그대로 둔다.
+        새 입력으로 바뀌었으면 True, 못 바꿨으면(오류를 알리고 이전 입력 · 입력 없음으로 남았다) False."""
         async with dev_lock:
             old = nonlocal_src["src"]
             try:
@@ -1160,6 +1199,7 @@ def serve(args):
                 await put({"type": "paused", "rev": ctrl.rev})
                 await put({"type": "device", "device": new.info(), "inputs": inputs_payload(),
                            "standby": True})
+                return True
             except Exception as e:
                 await put({"type": "error", "code": "input_switch_failed",
                            "msg": f"input switch failed: {e}"})
@@ -1179,9 +1219,21 @@ def serve(args):
                 if halt:
                     dev["standby"] = True
                 await put(dev)
+                return False
+
+    # 페이지는 데모 화면에서 예시 · 외부 녹음을 고르는 클릭 하나로 'source' 와 'resume'(자동 시작을 기다림) 또는
+    # 'start'(파일 처음부터 담음)를 잇달아 보낸다 — 고르면 바로 시작. 그 전환이 실패했는데 뒤따라온 시작 명령을 그대로
+    # 받으면 **이전 입력**(마이크 · 다른 파일)이 대신 녹음된다. 그래서 전환에 실패한 탭의 바로 다음 명령이 resume · start
+    # 이고 곧바로(SWITCH_FAIL_GUARD_S 안) 왔으면 버린다. 사람이 오류를 보고 다시 누른 것은 그보다 늦어 그대로 받는다.
+    sw_failed = {}                             # ws -> 그 탭의 입력 전환이 실패한 시각(time.monotonic)
 
     async def handle(ws, m):
         cmd = m.get("cmd")
+        failed_at = sw_failed.pop(ws, None)    # 바로 다음 명령 하나에만 쓴다
+        if (cmd in ("resume", "start") and failed_at is not None
+                and time.monotonic() - failed_at < C.SWITCH_FAIL_GUARD_S):
+            print(f"[ws] ignored '{cmd}' sent together with an input switch that failed")
+            return
         if cmd == "pause":
             ctrl.pause_now()
             # 항상 즉시 ACK(방송) — 첫 pause 든 중복이든 현재 상태가 진실
@@ -1217,21 +1269,26 @@ def serve(args):
                 await put({"type": "error", "code": "mic_needs_source_mic",
                            "msg": "mic selection needs --source mic"})
                 return
-            await _switch(("mic", idx), clear=True)
+            if not await _switch(("mic", idx), clear=True):
+                sw_failed[ws] = time.monotonic()
         elif cmd == "source":
             kind, sid = m.get("kind"), str(m.get("id"))
             if kind not in ("example", "library", "file") or session.find_source(kind, sid) is None:
                 await put({"type": "error", "code": "unknown_source", "msg": f"unknown source {kind}/{sid}"})
+                sw_failed[ws] = time.monotonic()
                 return
-            await _switch((kind, sid), clear=True)
+            if not await _switch((kind, sid), clear=True):
+                sw_failed[ws] = time.monotonic()
         elif cmd == "replay":
             cur = nonlocal_src["src"]
             if isinstance(cur, FileSource):
                 # 같은 파일을 다시 고른 것과 같다 — 경계를 새로 박고 처음(sample 0)에서 재생을 기다린다
-                await _switch((cur.src_kind, cur.sid))
+                if not await _switch((cur.src_kind, cur.sid)):
+                    sw_failed[ws] = time.monotonic()
             else:
                 await put({"type": "error", "code": "replay_unsupported",
                            "msg": "this input cannot be replayed"})
+                sw_failed[ws] = time.monotonic()
         elif cmd == "setup":
             if m.get("action") == "record" and m.get("role") in ("noise", "normal", "fault"):
                 # 녹음은 흐름이 있어야 끝난다 — 정지(파일 게이트 닫힘) 중이면 여기서 되살린다
@@ -1275,6 +1332,7 @@ def serve(args):
         finally:
             if clients.get(ws) is ob:
                 clients.pop(ws, None)
+            sw_failed.pop(ws, None)
             t = senders.pop(ws, None)
             if t is not None:
                 t.cancel()

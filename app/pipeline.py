@@ -639,7 +639,7 @@ class Pipeline(threading.Thread):
             if ok:
                 rec = self.session.add_recording(token["rec_id"], purpose, token["audio"], token["pre_s"],
                                                  token["trigger"], t0_abs=token["t0"], check=chk,
-                                                 stored=None, source=token.get("src"))
+                                                 source=token.get("src"))
                 self._auto_pause()
                 msg = self._result_msg(rec, res, purpose)
                 msg["rev"] = self.rev
@@ -808,10 +808,9 @@ class Pipeline(threading.Thread):
             elif not self.session.delete(m.get("id")):
                 self._error("not_found", "no such setup recording")
         elif a == "meta":
-            stored = m.get("stored")
+            # 바꿀 수 있는 것은 메모뿐이다. 옛 페이지가 보내는 다른 칸(stored)은 조용히 무시한다 — 오류로 답하지 않는다.
             memo = m.get("memo")
-            if not self.session.meta(m.get("id"), None if stored is None else bool(stored),
-                                     None if memo is None else str(memo)):
+            if not self.session.meta(m.get("id"), None if memo is None else str(memo)):
                 self._error("not_found", "no such setup recording")
         elif a == "apply":
             busy = self._setup_busy()           # 셋업 녹음이 대기 · 녹음 · 분석 중이어도 — 끝난 뒤에(r86 round 2 F7)
@@ -911,8 +910,7 @@ class Pipeline(threading.Thread):
                 self.emit(self.setup_msg())
                 return
             role, info = token["role"], out.get("info") or {}
-            src = {"kind": token["src_kind"], "id": token["sid"], "label": info.get("label"),
-                   "stored": bool(info.get("stored"))}
+            src = {"kind": token["src_kind"], "id": token["sid"], "label": info.get("label")}
             if role == "noise":
                 rec = self.session.add_recording(token["rid"], "noise", out["audio"], 0.0, "import",
                                                  source=src)
@@ -971,7 +969,6 @@ class Pipeline(threading.Thread):
             items.append(("normal", sid, self.session.new_id(), f"N{i + 1}"))
         for j, sid in enumerate(p.get("faults") or []):
             items.append(("fault", sid, self.session.new_id(), f"F{j + 1}"))
-        stored_map, stored_labels = dict(p.get("stored") or {}), set(p.get("stored_labels") or ())
         sess, eng = self.session, self.eng
         motor = {sid: sess.source_key("example", sid) for _r, sid, _i, _l in items}   # 출처 = 같은 모터
 
@@ -987,25 +984,18 @@ class Pipeline(threading.Thread):
                     noise = (rid, audio, info, eng.noise_info(audio))
                     continue
                 chk = eng.check(audio)
-                if role != "fault":
-                    stored = False
-                elif sid in stored_map:             # 묶음에 적힌 값이 예시 자체의 값보다 우선
-                    stored = stored_map[sid]
-                else:
-                    stored = label in stored_labels or bool(info.get("stored"))
-                got.append((role, sid, rid, label, audio, info, chk, stored))
+                got.append((role, sid, rid, label, audio, info, chk))
             pre = lambda a: min(C.REC_PRE_S, len(a) / C.SR)          # noqa: E731
 
-            def meta(role, a, st, sid):
-                m = {"role": role, "pre_s": pre(a), "stored": st, "dur_s": round(len(a) / C.SR, 3),
-                     "trigger": "import"}
+            def meta(role, a, sid):
+                m = {"role": role, "pre_s": pre(a), "dur_s": round(len(a) / C.SR, 3), "trigger": "import"}
                 if motor.get(sid) is not None:
                     m["motor"] = motor[sid]     # Session.as_engine 과 같은 약속(같은 파일 = 같은 모터)
                 return m
             # 정상은 전부 넘긴다 — 엔진이 이 묶음의 방 소음으로 다시 검사해 쓸 것만 쓴다(r86 F7, apply 와 같은 규칙)
-            normals = [(rid, label, a, meta("normal", a, False, sid)) for role, sid, rid, label, a, inf, chk, st
+            normals = [(rid, label, a, meta("normal", a, sid)) for role, sid, rid, label, a, inf, chk
                        in got if role == "normal"]
-            faults = [(rid, label, a, meta("fault", a, st, sid)) for role, sid, rid, label, a, inf, chk, st
+            faults = [(rid, label, a, meta("fault", a, sid)) for role, sid, rid, label, a, inf, chk
                       in got if role == "fault"]
             applied = eng.apply(noise[1] if noise else None, normals, faults)
             return {"items": got, "noise": noise, "applied": applied, "normals": normals, "faults": faults}
@@ -1027,11 +1017,11 @@ class Pipeline(threading.Thread):
                                              source={"kind": "example", "id": info.get("id"),
                                                      "label": info.get("label")})
             self.session.set_noise_info(rec.id, jsonable(ninfo or {}))
-        for role, sid, rid, label, audio, info, chk, stored in out.get("items") or []:
+        for role, sid, rid, label, audio, info, chk in out.get("items") or []:
             pre_s = min(C.REC_PRE_S, len(audio) / C.SR)
             rec = self.session.add_recording(rid, role, audio, pre_s, "import", check=jsonable(chk),
-                                             stored=stored, source={"kind": "example", "id": sid,
-                                                                    "label": info.get("label")})
+                                             source={"kind": "example", "id": sid,
+                                                     "label": info.get("label")})
             if rec.label != label:              # 이름이 엔진에 준 것과 어긋나면 알린다(일어나면 안 됨)
                 print(f"[preset] WARN label mismatch {rec.label} != {label}")
 

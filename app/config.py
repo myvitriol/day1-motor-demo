@@ -72,6 +72,8 @@ TRIG_WEIGHTING = "A"          # trigger frame level 가중: "A"(저역 웅 소�
 TRIG_ARM_MAX_S = 1.5          # 대기 중 '조용하지도 시작도 아닌'(+6–10 dB) 상태가 이만큼 이어지면 다시 조용함을 요구
 TRIG_SWITCH_GUARD_S = 0.1     # 입력 전환 경계 뒤 이만큼은 trigger 가 안 본다(옛 소스의 마지막 블록 방어)
 NOW_LEAD_S = 0.0              # status.lead_s — click 의 '지금 선' 지연. 모터 데모는 지연 없이 바로 재생
+SWITCH_FAIL_GUARD_S = 1.0     # 입력 전환이 실패한 탭에서 이 안에 바로 뒤따라온 resume · start 는 버린다 — 페이지가 '고르면
+#   바로 시작'으로 source 와 함께 보낸 명령이 이전 입력(마이크 · 다른 파일)을 대신 녹음하지 않게
 UI_QUEUE_MAX = 1000           # 브라우저 방송 큐(click 과 같음). 차면 가장 오래된 stream · axes 부터 버린다(결과 · 제어는 남는다)
 WS_OUTBOX_MAX = 200           # 탭마다 보낼 메시지 줄(stream 10 Hz 로 약 18초). 차면 가장 오래된 stream · axes 부터 버려
 #   결과 · 셋업 같은 메시지 자리를 만든다. 줄이 전부 그런 메시지로 찼을 때만 그 탭을 끊는다 — 페이지가 다시 붙고
@@ -83,22 +85,25 @@ SESSION_MAX_RECS = 200        # 메모리에 두는 녹음 수 상한(넘으면 
 MEMO_MAX = 80                 # 불량 메모 글자 수 상한(현장에서 들은 말 그대로)
 LIBRARY_EXTS = (".wav", ".flac")
 LIBRARY_CACHE = 8             # 해독해 둔 외부 녹음 수(LRU)
+# 외부 녹음은 서버가 뜰 때 파일마다 '재생하면 모터 시작이 저절로 잡히는가'를 미리 살핀다(목록의 quiet_head). 화면이 그 값으로
+# '고르면 바로 시작'을 정한다: 저절로 잡히면 자동 시작을 기다리고, 아니면 파일 처음부터 담는다.
+LIBRARY_HEAD_SCAN_S = 30.0    # 파일마다 처음 이만큼만 읽어 살핀다(그 안에서 안 잡힌 더 긴 파일은 '모름'으로 둔다)
+LIBRARY_HEAD_BUDGET_S = 3.0   # 살피는 데 쓰는 시간 상한 — 서버 시작을 이보다 오래 붙잡지 않는다(남은 파일은 '모름')
 DEFAULT_EXAMPLE = "normal_07" # --source file 에 --file 이 없을 때 쓰는 예시
 SELFTEST_FILE = "normal_07"   # selftest 실제 경로 1건에 흘리는 파일(selftest 세트 안)
 SELFTEST_TIMEOUT_S = 45.0     # selftest 실제 경로 결과 대기 상한
 # 리허설 예시 묶음 — examples.json 의 "presets" 가 우선이고(예시를 만든 쪽이 정한다), 이건 그게 없을 때의
-# 대비책이다. 순서 = label 순서(F1, F2, …). 보관품 표시는 예시의 stored 값을 따른다(tick · stored).
+# 대비책이다. 순서 = label 순서(F1, F2, …). 묶음은 녹음에 아무 표시도 달지 않는다(id 만 적는다).
 PRESETS = {
     "s1n": {"noise": "room_noise", "normals": ["normal_01", "normal_02", "normal_03",
                                                "normal_04", "normal_05", "normal_06"], "faults": []},
     "s1f": {"noise": "room_noise", "normals": [],
-            "faults": ["fault_tone", "fault_tick", "fault_hiss", "fault_faint", "fault_stored"]},
+            "faults": ["fault_tone", "fault_tick", "fault_hiss", "fault_faint", "fault_loud"]},
     "s2": {"noise": "room_noise", "normals": ["normal_01", "normal_02", "normal_03",
                                               "normal_04", "normal_05", "normal_06"],
-           "faults": ["fault_tick", "fault_stored", "fault_tone", "fault_faint"]},
+           "faults": ["fault_tick", "fault_loud", "fault_tone", "fault_faint"]},
     "clear": {"noise": None, "normals": [], "faults": []},
 }
-PRESET_STORED = {}            # 묶음별로 보관품 표시를 덮어쓸 label (없으면 예시의 stored 값)
 
 # ════════════════════════════════════════════════════════════════
 # ---- ENGINE (owned by app/engine — ENGINE_v1, 예시 기준) ----

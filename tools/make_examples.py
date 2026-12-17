@@ -11,13 +11,14 @@
 - 재장착 차이(녹음마다): 대역별 ±0.8 dB 이내의 완만한 EQ · 계단 시작 ±0.3 s(소리 시작은 그대로, 정렬 멈춤 길이가 달라짐) ·
   방 소음 요동(±1 dB). 소리 시작 위치는 0.8–1.0 s, 두 개(normal_05 · normal_08)는 조용한 머리 없이 모터와 함께 시작.
 - 레벨: 세트 전체에 이득 하나(정상 녹음 peak 의 중앙값 = -6 dBFS). 파일마다 정규화하지 않는다 —
-  크기가 5축의 하나이고, '+4 dB 보관품'과 개체 간 크기 차이가 정규화로 지워지기 때문.
+  크기가 5축의 하나이고, '+4 dB 큰 소리' 예시와 개체 간 크기 차이가 정규화로 지워지기 때문.
 불량(각각 다른 개체):
-  fault_tick   보관품, 0.6/rev 주기 충격(12–30 회/s, '탁탁'). 전체 A-weighted 크기는 정상 중앙값에 맞춘다.
+  fault_tick   0.6/rev 주기 충격(12–30 회/s, '탁탁'). 전체 A-weighted 크기는 정상 중앙값에 맞춘다.
   fault_tone   비정수 차수(83.3배) 지속음 + 약한 2배음 — 단마다 계단처럼 올라간다.
   fault_hiss   모터 시작 3.0 s 뒤(4번째 초)부터 3–7 kHz 에 쉭 소리, 그 대역 합이 +6 dB.
-  fault_stored 오래 보관한 개체: 전체 +4 dB(A-weighted, 정상 중앙값 기준) + 거친 충격(1.5/rev).
+  fault_loud   큰 소리: 전체 +4 dB(A-weighted, 정상 중앙값 기준) + 거친 충격(1.5/rev).
   fault_faint  fault_tick 과 같은 충격을 약 14 dB 약하게 — 정상 퍼짐 안에 남도록 만든 미약 견본.
+녹음에 따로 표시(manifest 의 stored)를 달지 않는다 — 그 칸은 모양을 지키려고 남겼고 늘 false 다.
 레시피 숫자는 '예시 소리의 정의'라 이 파일 위쪽 한 곳에 모았다(app 판정 파라미터는 app/config.py).
 seed 는 config 에 EXAMPLES_SEED / SELFTEST_SEED 가 있으면 그것을 쓴다.
 
@@ -64,7 +65,7 @@ def _app_config():
 
 C = _app_config()
 
-GENERATOR, GEN_VERSION = "make_examples", 1
+GENERATOR, GEN_VERSION = "make_examples", 2     # 2: fault_loud(kind 'loud') · stored 는 늘 false · 묶음에 stored 없음
 MANIFEST = "examples.json"
 SR = int(C.SR)
 PRE_S = float(C.REC_PRE_S)            # 1.0 s 방 소음 머리(명목)
@@ -133,7 +134,7 @@ PEAK_TARGET_DBFS = -6.0                # 정상 녹음 peak 중앙값
 PEAK_MAX_DBFS = -1.0                   # 세트 안 어떤 파일도 이것을 넘지 않게
 # 불량
 TICK_PER_REV, TICK_RATIO = 0.6, 12.0   # 충격 1개의 에너지 = 배경 2.5 ms frame 의 12배 (12–30 회/s)
-STORED_GAIN_DB, STORED_PER_REV, STORED_RATIO = 4.0, 1.5, 2.2
+LOUD_GAIN_DB, LOUD_PER_REV, LOUD_RATIO = 4.0, 1.5, 2.2   # 큰 소리(fault_loud): 전체 +4 dB + 거친 충격
 FAINT_BELOW_DB = 14.0
 TONE_ORDER = 83.3
 TONE_PARTS = ((1, 28.0), (2, 22.0))    # (배음, 4096-pt bin 하나 대비 그 주파수 광대역 바닥 위 dB) — 기본음 + 2배음
@@ -150,49 +151,50 @@ CTRL = 48                              # 제어 격자 1 ms (속도 · 진폭 �
 
 
 class Spec:
-    __slots__ = ("id", "role", "kind", "use", "label", "stored", "idx")
+    __slots__ = ("id", "role", "kind", "use", "label", "idx")
 
-    def __init__(self, id_, role, kind, use, label, stored, idx):
+    def __init__(self, id_, role, kind, use, label, idx):
         self.id, self.role, self.kind, self.use = id_, role, kind, use
-        self.label, self.stored, self.idx = label, stored, idx
+        self.label, self.idx = label, idx
 
 
 # idx = 이 항목의 난수 흐름 번호(0 = 시험 프로그램). 항목을 더해도 다른 항목의 소리는 바뀌지 않는다.
+# kind = 그 소리의 종류(화면의 짧은 설명이 이 코드를 읽는다): room · normal · tick · tone · hiss · loud · faint.
 ITEMS = (
-    Spec("room_noise", "noise", "room", "room", "room", False, 1),
-    *[Spec(f"normal_{i:02d}", "normal", "normal", "reference" if i <= 6 else "test", f"N{i}", False, 1 + i)
+    Spec("room_noise", "noise", "room", "room", "room", 1),
+    *[Spec(f"normal_{i:02d}", "normal", "normal", "reference" if i <= 6 else "test", f"N{i}", 1 + i)
       for i in range(1, 9)],
-    Spec("fault_tick", "fault", "tick", "sample", "F2", True, 10),
-    Spec("fault_tone", "fault", "tone", "sample", "F1", False, 11),
-    Spec("fault_hiss", "fault", "hiss", "sample", "F3", False, 12),
-    Spec("fault_stored", "fault", "stored", "sample", "F5", True, 13),
-    Spec("fault_faint", "fault", "faint", "sample", "F4", False, 14),
+    Spec("fault_tick", "fault", "tick", "sample", "F2", 10),
+    Spec("fault_tone", "fault", "tone", "sample", "F1", 11),
+    Spec("fault_hiss", "fault", "hiss", "sample", "F3", 12),
+    Spec("fault_loud", "fault", "loud", "sample", "F5", 13),
+    Spec("fault_faint", "fault", "faint", "sample", "F4", 14),
 )
 
-# 리허설 세트(ARCH §10). s1f: F2 · F5 보관품(설계 시안), s2: F1 · F2 보관품, F4 = 미약(시안 S2 와 같은 이야기).
+# 리허설 세트(ARCH §10). F4 = 미약(시안 S2 와 같은 이야기). 묶음은 id 와 이름만 적는다(녹음에 표시를 달지 않는다).
 PRESETS = {
     "s1n": {"noise": "room_noise", "normals": [(f"normal_{i:02d}", f"N{i}") for i in range(1, 7)], "faults": []},
     "s1f": {"noise": "room_noise", "normals": [],
             "faults": [("fault_tone", "F1"), ("fault_tick", "F2"), ("fault_hiss", "F3"),
-                       ("fault_faint", "F4"), ("fault_stored", "F5")]},
+                       ("fault_faint", "F4"), ("fault_loud", "F5")]},
     "s2": {"noise": "room_noise", "normals": [(f"normal_{i:02d}", f"N{i}") for i in range(1, 7)],
-           "faults": [("fault_tick", "F1"), ("fault_stored", "F2"), ("fault_tone", "F3"), ("fault_faint", "F4")]},
+           "faults": [("fault_tick", "F1"), ("fault_loud", "F2"), ("fault_tone", "F3"), ("fault_faint", "F4")]},
     "clear": {"noise": None, "normals": [], "faults": []},
 }
-TEST_INPUTS = ("normal_07", "normal_08", "fault_tick", "fault_tone", "fault_hiss", "fault_stored", "fault_faint")
+TEST_INPUTS = ("normal_07", "normal_08", "fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint")
 
 NOTES = {
     "room": "Room noise only: mains hum at 60 Hz with harmonics, a pink background with low rumble and quiet highs, "
             "and a faint steady 1.2 kHz tone from other equipment.",
     "normal": "Normal motor run: room noise, a start knock, a short rotor-alignment pause and spin-up, "
               "then an 11-step speed staircase.",
-    "tick": "Stored unit with short periodic impacts at 0.6 per revolution (12-30 per second); "
+    "tick": "Short periodic impacts at 0.6 per revolution (12-30 per second); "
             "overall A-weighted loudness set equal to the normal median.",
     "tone": "Added steady tone at a non-integer order (83.3 x rotation) with a weaker 2nd harmonic; "
             "it climbs with every speed step.",
     "hiss": "Hiss added in 3-7 kHz from 3.0 s after the motor start (the 4th second); that band is 6 dB higher.",
-    "stored": "Long-stored unit: 4 dB louder overall (A-weighted, against the normal median) "
-              "with rough impacts at 1.5 per revolution.",
+    "loud": "A louder motor: 4 dB louder overall (A-weighted, against the normal median) "
+            "with rough impacts at 1.5 per revolution.",
     "faint": "The periodic impacts of fault_tick, about 14 dB weaker.",
 }
 
@@ -597,10 +599,10 @@ def _make_motor(spec, seed, prog, n, ref_db=None):
         r = TICK_RATIO * 10 ** (-FAINT_BELOW_DB / 10)
         x = x + _impacts(rng, x, tk, unit, TICK_PER_REV, r)
         defect = {"type": "impacts", "per_rev": TICK_PER_REV, "frame_energy_ratio": round(r, 3)}
-    elif spec.kind == "stored":
-        x = x + _impacts(rng, x, tk, unit, STORED_PER_REV, STORED_RATIO)
-        defect = {"type": "stored", "gain_db": STORED_GAIN_DB, "per_rev": STORED_PER_REV,
-                  "frame_energy_ratio": STORED_RATIO}
+    elif spec.kind == "loud":
+        x = x + _impacts(rng, x, tk, unit, LOUD_PER_REV, LOUD_RATIO)
+        defect = {"type": "loud", "gain_db": LOUD_GAIN_DB, "per_rev": LOUD_PER_REV,
+                  "frame_energy_ratio": LOUD_RATIO}
     elif spec.kind == "tone":
         x = x + _tone(rng, x, tk)
         defect = {"type": "tone", "order": TONE_ORDER, "harmonics": [m for m, _ in TONE_PARTS],
@@ -611,8 +613,8 @@ def _make_motor(spec, seed, prog, n, ref_db=None):
     x = _acoustics(rng, x, take) * 10 ** (unit["level_db"] / 20)
     if spec.kind == "tick":                       # 충격을 넣고도 전체 크기는 정상 중앙값 그대로
         x *= 10 ** ((ref_db - run_level_db(x, onset_i)) / 20)
-    elif spec.kind == "stored":
-        x *= 10 ** ((ref_db + STORED_GAIN_DB - run_level_db(x, onset_i)) / 20)
+    elif spec.kind == "loud":
+        x *= 10 ** ((ref_db + LOUD_GAIN_DB - run_level_db(x, onset_i)) / 20)
     return {"x": x, "rng": rng, "take": take, "tk": tk, "onset_i": onset_i, "defect": defect}
 
 
@@ -622,7 +624,7 @@ def _intent(kind):
             "tick": {"range": "out", "axis": "perc", "also": []},
             "tone": {"range": "out", "axis": "tone", "also": []},
             "hiss": {"range": "out", "axis": "sharp", "also": []},
-            "stored": {"range": "out", "axis": "loud", "also": ["perc"]},
+            "loud": {"range": "out", "axis": "loud", "also": ["perc"]},
             "faint": {"range": "in", "axis": None, "also": []}}.get(kind)
 
 
@@ -642,10 +644,21 @@ def _r(v, nd=3):
     return None if v is None else round(float(v), nd)
 
 
+def _listed_files(out):
+    """WAV file names the manifest in `out` lists (plain names only) — empty set when there is no readable manifest."""
+    try:
+        man = json.loads((Path(out) / MANIFEST).read_text(encoding="utf-8"))
+        names = {str(it.get("file")) for it in man.get("items", []) if isinstance(it, dict) and it.get("file")}
+    except Exception:
+        return set()
+    return {n for n in names if n.endswith(".wav") and Path(n).name == n}
+
+
 def generate(out_dir, seed, log=print):
     """Write one example set (14 WAV files + examples.json) into out_dir. Returns the manifest dict."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    before = _listed_files(out)                  # 이전 세트가 적어 둔 파일 — 이번에 안 쓰는 것은 끝에서 지운다
     seed = int(seed)
     prog = program(seed)
     n = int(round(FILE_S * SR))
@@ -683,8 +696,9 @@ def generate(out_dir, seed, log=print):
         y = mixes[s.id] * gain
         path = out / f"{s.id}.wav"
         _write_wav(path, y)
+        # stored 는 칸만 남긴다(늘 false) — 읽는 쪽의 모양을 깨지 않으려는 것이고, 어떤 예시에도 표시를 달지 않는다
         entry = {"id": s.id, "file": path.name, "role": s.role, "kind": s.kind, "use": s.use,
-                 "label": s.label, "stored": s.stored, "seed": [seed, s.idx],
+                 "label": s.label, "stored": False, "seed": [seed, s.idx],
                  "dur_s": round(len(y) / SR, 3), "onset_s": None, "quiet_head": None, "lead_s": None,
                  "steps_s": None, "rpm": None, "defect": None, "intent": _intent(s.kind),
                  "note": NOTES[s.kind]}
@@ -718,14 +732,22 @@ def generate(out_dir, seed, log=print):
         "items": items,
         "presets": {k: {"noise": v["noise"],
                         "normals": [{"id": i, "label": lb} for i, lb in v["normals"]],
-                        "faults": [{"id": i, "label": lb, "stored": next(s.stored for s in ITEMS if s.id == i)}
-                                   for i, lb in v["faults"]]}
+                        "faults": [{"id": i, "label": lb} for i, lb in v["faults"]]}
                     for k, v in PRESETS.items()},
         "test_inputs": list(TEST_INPUTS),
     }
     tmp = out / (MANIFEST + ".tmp")
     tmp.write_text(json.dumps(manifest, indent=1, allow_nan=False) + "\n", encoding="utf-8")
     os.replace(tmp, out / MANIFEST)              # manifest 는 마지막에 — 있으면 세트가 다 쓰였다는 뜻
+    # 이름이 바뀐 예시의 옛 파일을 남기지 않는다. 지우는 것은 이전 manifest 가 적어 둔(= 이 생성기가 만든) WAV 뿐이다.
+    stale = sorted(before - {it["file"] for it in items})
+    for name in stale:
+        try:
+            (out / name).unlink()
+        except OSError:
+            pass
+    if stale and log:
+        log(f"  removed {len(stale)} file(s) of the previous set that are no longer generated: {', '.join(stale)}")
     return manifest
 
 

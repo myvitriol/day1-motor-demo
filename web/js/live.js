@@ -83,7 +83,10 @@ H.stream=function(m){
   if(m.spec) pushSpecCols(m.spec);
   const st=m.status; if(!st) return;
   S.st=st;
-  const before=S.phase+"|"+S.purpose+"|"+S.paused+"|"+S.dial.pos;
+  const before=S.phase+"|"+S.purpose+"|"+S.paused+"|"+S.dial.pos+"|"+busyKind();
+  /* 셋업 작업 중(apply · import · preset)은 status 에도 실린다 — setup 메시지를 놓친 탭도 기다리는 표시가 맞게.
+     방금 누른 요청의 표시(S.wait)는 여기서 내리지 않는다: 서버가 그 요청을 집기 전의 status 는 아직 busy 가 아니다. */
+  if(st.busy!==undefined) S.busy=st.busy||null;
   const fresh=Date.now()-S.lastToggle>2000;
   /* 치유: rev 가 최신이고 토글 직후 2초가 지나도 어긋나 있으면 서버를 따른다 (click) */
   if(st.rev!==undefined&&st.rev>=S.rev&&fresh&&!!st.paused!==S.paused){ S.rev=st.rev; S.paused=!!st.paused; }
@@ -105,7 +108,7 @@ H.stream=function(m){
   if(st.session_rev!=null&&S.sessionRev==null) S.sessionRev=st.session_rev;
   paintWarn(st);
   syncMonitor(st);
-  const after=S.phase+"|"+S.purpose+"|"+S.paused+"|"+S.dial.pos;
+  const after=S.phase+"|"+S.purpose+"|"+S.paused+"|"+S.dial.pos+"|"+busyKind();
   if(after!==before) renderAll(); else { paintHeader(); paintLiveText(); if(S.view==="setup") paintSetupBusy(); }
 };
 /* 1 Hz 실시간 5축 (최근 1초). 지도와 '점선 밖'은 녹음이 끝난 뒤에만 정한다. */

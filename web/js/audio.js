@@ -6,7 +6,63 @@
    A/B 듣기는 서버가 A 1.5 s → B 1.5 s × 2 를 파일 하나로 만들어 준다 — 두 번째 play() 에 기대지 않는다. */
 const AEL=new Audio(); AEL.preload="auto";
 let AEL_BTN=null, AEL_URL=null, AEL_STALE=false;
-function paintPlaying(on){ if(AEL_BTN) AEL_BTN.classList.toggle("playing",!!on); }
+function paintPlaying(on){ if(AEL_BTN) AEL_BTN.classList.toggle("playing",!!on); NP_DIRTY=true; }
+
+/* ── '지금 들리는 것' 표시 (번갈아 듣기 · 통째로 듣기) ─────────────────────
+   A/B · 닮은 쌍 · 다른 쌍은 파일 하나가 A → B → A → B 로 이어진다(서버 AB_PART_S 초씩 AB_REPEAT 번 — hello.ab, 없으면 1.5 s × 2).
+   소리가 저절로 바뀌므로 어느 쪽이 나는지 재생 위치로 알아내 보여 준다: ① 누른 단추 안의 두 이름(.np) ② 스펙트로그램 위의
+   '지금 들리는 소리' 표(A/B) ③ 지도의 두 점(쌍 듣기). 녹음을 통째로 들을 때는 파형 · 스펙트로그램에 지금 자리를 선으로 긋는다.
+   렌더 루프(frame → npTick)가 매 프레임 재생 위치를 읽고, 바뀔 때만 화면을 고친다. */
+let NP=null;                 /* {url, kind:"pair"|"ab"|"whole", labs:[a,b], ids:[a,b], note, rec} — playUrl 이 재생을 시작하며 둔다 */
+let NP_K=-2, NP_DIRTY=false;
+function abPlan(){
+  const a=S.hello&&S.hello.ab;
+  return {part:a&&fin(a.part_s)&&+a.part_s>0?+a.part_s:1.5, rep:a&&fin(a.repeat)&&+a.repeat>=1?Math.round(+a.repeat):2};
+}
+/* 지금 나는 쪽: -1 = 없음 · 0 = 첫째 소리 · 1 = 둘째 소리(통째로 듣기는 늘 0) */
+function npNow(){
+  if(!NP||AEL_URL!==NP.url||AEL.paused||AEL.ended) return -1;
+  if(NP.kind==="whole") return 0;
+  const p=abPlan(), i=Math.floor(Math.max(0,AEL.currentTime)/p.part);
+  return i>=2*p.rep?-1:i%2;
+}
+function npTick(){
+  const k=npNow();
+  if(k!==NP_K||NP_DIRTY){ NP_K=k; NP_DIRTY=false; npApply(k); }
+  if(k>=0&&NP&&NP.kind==="whole") npHead(true);
+}
+function npApply(k){
+  /* ① 단추 안의 두 이름 — 지금 소리를 내는 단추의 것만 */
+  document.querySelectorAll(".np[data-k]").forEach(e=>{
+    const own=e.closest(".listen,.pbtn"), on=k>=0&&+e.dataset.k===k&&(!own||own===AEL_BTN);
+    if(e.classList.contains("on")!==on) e.classList.toggle("on",on);
+  });
+  /* ② 스펙트로그램 위의 표: 지금 들리는 소리 [이 모터] [닮은 정상] */
+  const bd=$("npBadge");
+  if(bd){
+    const show=k>=0&&!!NP&&NP.kind==="ab"&&Array.isArray(NP.labs)&&S.view==="demo"&&!liveView();
+    if(show){
+      setHtml(bd,`<span>${esc(L("npNow"))}</span>`+NP.labs.map((t,i)=>`<span class="np" data-k="${i}">${esc(t)}</span>`).join("")+
+                 (NP.note?`<span>${esc(NP.note)}</span>`:""));
+      bd.querySelectorAll(".np").forEach(e=>e.classList.toggle("on",+e.dataset.k===k));
+    }
+    if(bd.hidden===show) bd.hidden=!show;
+  }
+  /* ③ 지도의 두 점 */
+  if(typeof paintMapNow==="function") paintMapNow(k);
+  if(!(k>=0&&NP&&NP.kind==="whole")) npHead(false);
+}
+/* 통째로 듣기의 지금 자리 — 화면의 결과가 그 녹음일 때만. 파형과 스펙트로그램은 같은 시간축이라 같은 x 다. */
+function npHead(on){
+  const wh=$("wHead"), sh=$("sHead"); if(!wh||!sh) return;
+  const r=S.result, d=on&&r&&r.rec&&NP&&NP.rec===r.rec.id&&S.view==="demo"&&!liveView()?curDisp():null;
+  const total=d?(fin(AEL.duration)&&AEL.duration>0?AEL.duration:Math.max(1,d.cols|0)*(d.hop_s||0.01)):0;
+  const ok=total>0, x=ok?(Math.max(0,Math.min(1,AEL.currentTime/total))*100).toFixed(2)+"%":"0";
+  for(const [el,show] of [[wh,ok],[sh,ok&&S.tab==="a"]]){
+    if(el.hidden===show) el.hidden=!show;
+    if(show&&el.style.left!==x) el.style.left=x;
+  }
+}
 AEL.addEventListener("playing",()=>paintPlaying(true));
 AEL.addEventListener("ended",()=>paintPlaying(false));
 AEL.addEventListener("pause",()=>paintPlaying(false));
@@ -18,14 +74,16 @@ function stopResultAudio(){ try{ if(!AEL.paused) AEL.pause(); }catch(_){} paintP
 /* 서버가 다시 떴으면(hello) 같은 주소(/rec/R0003/ab.wav …)가 다른 녹음일 수 있다 — 다음 재생 때 새로 받는다(r86 F8) */
 function staleResultAudio(){ AEL_STALE=true; }
 /* 다시 그린 버튼에 재생 상태를 옮긴다(innerHTML 로 새로 만든 버튼이면 옛 버튼은 문서에서 빠졌다) */
-function bindPlayBtn(btn,url){ if(btn&&url&&AEL_URL===url){ AEL_BTN=btn; btn.classList.toggle("playing",isPlaying(url)); } }
-function playUrl(url,btn){
+function bindPlayBtn(btn,url){ if(btn&&url&&AEL_URL===url){ AEL_BTN=btn; btn.classList.toggle("playing",isPlaying(url)); NP_DIRTY=true; } }
+/* np = 이 소리가 무엇인지(번갈아 듣기의 두 이름 등, 위 NP) — 주면 재생하는 동안 '지금 들리는 것' 을 표시한다 */
+function playUrl(url,btn,np){
   if(!url){ toast(L("noSound")); return; }
   tap(btn);
   if(isPlaying(url)&&AEL_BTN===btn){ AEL.pause(); return; }        /* 같은 버튼을 다시 누르면 멈춘다 */
   try{
     if(AEL_BTN&&AEL_BTN!==btn) AEL_BTN.classList.remove("playing");
     AEL_BTN=btn;
+    NP=np?Object.assign({},np,{url}):null; NP_DIRTY=true;
     AEL.pause();
     if(AEL_URL!==url||AEL_STALE){ AEL.src=url; AEL_URL=url; AEL_STALE=false; }
     try{ AEL.currentTime=0; }catch(_){}
