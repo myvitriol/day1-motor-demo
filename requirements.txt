@@ -1,5 +1,6 @@
-# day1-motor-demo runtime dependencies - this is all of it (no torch, no model weights:
-# the engine is numpy/scipy signal processing inside this repo).
+# day1-motor-demo runtime dependencies (required). The analysis itself is numpy/scipy signal processing inside this repo.
+# The optional embedding (ECHO, loaded through the DAL checkout next to this folder) has its own list:
+# requirements-embedding.txt - setup installs it when DAL is found; without it the demo runs with the band score only.
 numpy
 scipy
 fastapi

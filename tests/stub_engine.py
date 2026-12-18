@@ -1,488 +1,337 @@
-"""Stub engine for backend tests only — never imported by app/.
+"""Instant fake engine (v2 API and schemas) for the pipeline tests — never imported by app/.
 
-Follows the shapes of ARCH section 4 (API) and section 5 (Result) exactly, with a crude but
-deterministic band-energy distance so that verdict-level logic can be exercised:
-  table  = 30 log bands (50 Hz - 12 kHz) x 1 s segments after pre_s, dB
-  q(x,i) = RMS((T_x - T_i) / 1 dB) over the common segments
-  D      = min_i q(x, n_i);  d_i = leave-one-out (other motors only);  U = median(d_i);  s = D / U
-  state  = from the distinct motors (meta 'motor', else id) and a finite U, like the engine;
-           one normal per motor enters the reference (the first one); copies get used = false, dup_of;
-           a fault sample that fails check() (or, with a verdict reference, has too few segments) gets
-           s = null, used = false, reason, and is not counted for the state (n_fault = usable samples);
-           a room-noise take that is silent or shorter than NOISE_MIN_S is not used (noise_info ok = false);
-           box seg_lo / seg_hi = 1-based inclusive segments from rec.t0_s (= pre_s);
-           map.pairs (most similar / most different pair of the applied recordings) on both maps, MDS and polar;
-           "stored" stays in the fault list and the map points and is always false (meta 'stored' is not read)
+Same calls and the same result fields as app/engine/engine.py (ENGINE_v2), but the only thing it hears is the loudness
+of each 10 s window, so a test decides the verdict with the level of the sound it feeds in:
+  T(window) = |level - median level of the reference units| in dB   (units: blocks of the one motor, or one per motor)
+  thr       = max(1, the largest T among the reference units themselves)
+  r         = T / thr, inside when r <= margin (the dial) - the same rule as the real engine
+Windows are flagged "silent" (peak < 1e-5) or "clip" (peak >= 0.999), a take is held like the real one
+(short < 10 s, the flag when most windows are flagged, few < 2 valid).
 
-Knobs (class attributes, set by the test harness):
-  ANALYSE_SLEEP_S  sleep inside analyse() (checks that the 10 Hz stream does not depend on analysis)
-  BUSY_PY_S        pure-Python busy loop inside analyse() (holds the GIL in 5 ms slices)
-Every call records the calling thread name in StubEngine.THREADS (backend must use one engine thread).
+Knobs (per instance, changed by the tests while it runs):
+  delay      {"window" | "finish" | "analyse" | "apply" | "variants" | "check" | "live": seconds}
+  hold       {the same names: threading.Event}: that call waits for the event
+  fail       {the same names}: that call raises
+  bad_apply  True: apply() fails like the real one - the previous reference stays, its info comes back with "error"
+  v24        False: leave out the fields that came with engine v2.4 (windows[].ring_in · .take, take.n_block_valid, fixed)
+  calls      [(name, take id or None, thread name, dial position)] - the backend must use one engine thread only
 """
+import base64
+import hashlib
+import math
 import threading
 import time
 
 import numpy as np
 
 from app import config as C
-from app.display import disp_bundle
 
 AXES = ("wobble", "tone", "loud", "sharp", "perc")
 UNITS = {"wobble": "%", "tone": "dB", "loud": "dB", "sharp": "dB", "perc": "%"}
-FLOOR = {"wobble": 0.03, "tone": 0.8, "loud": 0.5, "sharp": 0.5, "perc": 0.8}
-SIDE = {"wobble": "up", "tone": "up", "loud": "both", "sharp": "both", "perc": "up"}
-MAP_DEG = {"wobble": -126.0, "perc": -54.0, "sharp": 18.0, "loud": 90.0, "tone": 162.0}
-SR = C.SR
-_EDGES = np.geomspace(50.0, 12000.0, 31)
-_FREQS = np.fft.rfftfreq(SR, 1.0 / SR)
-_IDX = [np.nonzero((_FREQS >= _EDGES[i]) & (_FREQS < _EDGES[i + 1]))[0] for i in range(30)]
-_HANN = np.hanning(SR).astype(np.float32)
+SIDES = {"wobble": "up", "tone": "up", "loud": "both", "sharp": "both", "perc": "up"}
+WIN_N, HOP_N = int(C.ANA_WIN_S * C.SR), int(C.ANA_HOP_S * C.SR)
+EVERY = int(round(C.ANA_WIN_S / C.ANA_HOP_S))          # blocks = windows 0, 4, 8, ...
+NO_RING = {str(p): None for p in C.DIAL_POS}
+MARGINS = {str(p): float(C.RANK_MARGIN[p]) for p in C.DIAL_POS}
 
 
-def _f(v):
-    return None if v is None or not np.isfinite(v) else float(v)
+def _r3(v):
+    return None if v is None or not math.isfinite(v) else round(float(v), 3)
+
+
+def _db(x):
+    return 20.0 * math.log10(float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) + 1e-9) if len(x) else -180.0
 
 
 class StubEngine:
-    name = "motor-stub"
-    version = "test"
-    ANALYSE_SLEEP_S = 0.0
-    BUSY_PY_S = 0.0
-    THREADS = set()
+    name, version = "motor-stub", "test"
+    embedding, embedding_note = True, None
+    provisional = True
 
-    def __init__(self, cfg=C):
-        self.cfg = cfg
-        self._cache = {}                        # id -> (table, axes dict)
-        self.noise_p = None
-        self.normals = []                       # [(id, label, table, axes)]
-        self.faults = []
-        self.d = {}                             # id -> LOO distance
-        self.U = 1.0
-        self.n_motor = 0                        # distinct motors among the normals (meta 'motor', else id)
-        self.dup_of = {}                        # copy id -> id of the normal that stands for the same motor
-        self.state = "s0"
-        self.axis_stats = None
-        self._fault_s = {}                      # fault id -> score (None for a sample that failed its check)
-        self._last = {}                         # rec id -> {"origin", "excl"} of its last analysis (origin = pre_s)
+    def __init__(self, delay=None, fail=()):
+        self.dial_pos = C.DIAL_DEFAULT
+        self.delay, self.hold, self.fail, self.calls = dict(delay or {}), {}, set(fail), []
+        self.bad_apply, self.v24 = False, True
+        self.live_windows = {}                          # take id -> {idx: window record}
+        self._set([], [], None)
 
-    # ── helpers ─────────────────────────────────────────────────
-    def _mark(self):
-        StubEngine.THREADS.add(threading.current_thread().name)
+    # -- helpers ---------------------------------------------------------------------------------------------------
+    def _enter(self, name, take_id=None):
+        self.calls.append((name, take_id, threading.current_thread().name, self.dial_pos))
+        if self.delay.get(name):
+            time.sleep(self.delay[name])
+        if name in self.hold:
+            self.hold[name].wait(20)
+        if name in self.fail:
+            raise RuntimeError(f"stub {name} failed on purpose")
 
-    def _table(self, audio, pre_s):
-        x = np.asarray(audio, np.float32)[int(round(pre_s * SR)):]
-        nseg = len(x) // SR
-        T = np.zeros((max(nseg, 0), 30))
-        for s in range(nseg):
-            X = np.abs(np.fft.rfft(x[s * SR:(s + 1) * SR] * _HANN)) ** 2
-            T[s] = [10 * np.log10(X[i].mean() + 1e-12) for i in _IDX]
-        if self.noise_p is not None and len(T):
-            T = 10 * np.log10(10 ** (T / 10) + 10 ** (self.noise_p / 10))
-        return T
+    def _win(self, x, k):
+        peak = float(np.abs(x).max()) if len(x) else 0.0
+        flags = ["silent"] if peak < 1e-5 else (["clip"] if peak >= 0.999 else [])
+        return {"idx": k, "t_s": k * C.ANA_HOP_S, "lev": _db(x), "ok": not flags, "flags": flags}
 
-    def _axes_raw(self, audio, pre_s):
-        x = np.asarray(audio, np.float64)[int(round(pre_s * SR)):]
-        if len(x) < SR // 2:
-            return {k: None for k in AXES}
-        X = np.abs(np.fft.rfft(x[: min(len(x), 4 * SR)])) ** 2
-        fr = np.fft.rfftfreq(min(len(x), 4 * SR), 1.0 / SR)
-        tot = X[(fr > 50) & (fr < 12000)].sum() + 1e-20
-        hi = X[(fr > 2000) & (fr < 12000)].sum() + 1e-20
-        band = 10 * np.log10(X[(fr > 100) & (fr < 6000)] + 1e-20)
-        k = 25
-        med = np.convolve(band, np.ones(k) / k, mode="same")
-        prom = float(np.max(band[k:-k] - med[k:-k])) if len(band) > 3 * k else 0.0
-        fn = int(0.0025 * SR)
-        nfr = len(x) // fn
-        e = (x[:nfr * fn].reshape(nfr, fn) ** 2).mean(1) + 1e-20
-        crest = 10 * np.log10(np.percentile(e, 99) / np.median(e))
-        return {"wobble": 0.3 + 0.01 * (crest % 3), "tone": prom,
-                "loud": 10 * np.log10(np.mean(x * x) + 1e-20), "sharp": 10 * np.log10(hi / tot),
-                "perc": float(np.clip(crest, 0, 60))}
+    def _wins(self, audio):
+        n = (len(audio) - WIN_N) // HOP_N + 1 if len(audio) >= WIN_N else 0
+        return [self._win(audio[k * HOP_N:k * HOP_N + WIN_N], k) for k in range(n)]
 
-    def _feat(self, rid, audio, pre_s):
-        if rid in self._cache:
-            return self._cache[rid]
-        f = (self._table(audio, pre_s), self._axes_raw(audio, pre_s))
-        self._cache[rid] = f
-        return f
+    def _take_check(self, wins):
+        valid = [w for w in wins if w["ok"]]
+        counts = {}
+        for w in wins:
+            for f in w["flags"]:
+                counts[f] = counts.get(f, 0) + 1
+        hold = None
+        if not wins:
+            hold = "short"
+        elif counts and len(valid) * 2 < len(wins):
+            hold = max(counts, key=counts.get)
+        elif len(valid) < C.TAKE_MIN_VALID:
+            hold = "few"
+        return {"ok": hold is None, "flags": [hold] if hold else [], "n_win": len(wins), "n_valid": len(valid),
+                "counts": counts}
 
-    @staticmethod
-    def _q(a, b):
-        n = min(len(a), len(b))
-        if n == 0:
-            return None
-        return float(np.sqrt(np.mean((a[:n] - b[:n]) ** 2)))
+    def _rows(self, takes):
+        rows, seen = [], {}
+        for rid, label, audio, meta in takes:
+            wins = self._wins(audio)
+            chk = self._take_check(wins)
+            blocks = [w for w in wins if w["idx"] % EVERY == 0]
+            sha = hashlib.sha1(np.asarray(audio, np.float32).tobytes()).hexdigest()
+            dup = seen.get(sha)
+            seen.setdefault(sha, rid)
+            good = [w for w in blocks if w["ok"]]
+            why = chk["flags"][0] if chk["flags"] else ("dup" if dup else None)
+            rows.append({"id": rid, "label": label, "motor": (meta or {}).get("motor") or rid, "dur_s": round(len(audio) / C.SR, 3),
+                         "n_win": len(wins), "n_block": len(blocks), "n_valid": chk["n_valid"], "n_block_valid": len(good),
+                         "used": why is None, "check": chk, "reason": why, "dup_of": dup, "T": None, "r": None,
+                         "_lev": float(np.median([w["lev"] for w in good])) if good else None,
+                         "_blocks": good, "_sha": sha})
+        return rows
 
-    def _state_of(self, nn, nf):
-        if nn >= C.N_FOR_VERDICT:
-            return "s2" if nf else "s1n"
-        if nn >= 1:
-            return "diff"
-        return "s1f" if nf else "s0"
-
-    @staticmethod
-    def _noise_ok(x):
-        """The engine's simplest room-noise checks: not digital silence, at least NOISE_MIN_S long."""
-        x = np.asarray(x, np.float64)
-        return bool(x.size and float(np.max(np.abs(x))) >= C.CHECK_SILENT and len(x) >= C.NOISE_MIN_S * SR)
-
-    # ── API (ARCH §4) ──────────────────────────────────────────
-    def noise_info(self, noise):
-        self._mark()
-        x = np.asarray(noise, np.float64)
-        T = self._table(np.concatenate([np.zeros(0), x]), 0.0) if len(x) >= SR else np.zeros((0, 30))
-        prof = T.mean(0) if len(T) else np.full(30, -120.0)
-        top = np.argsort(prof)[-2:][::-1]
-        centers = np.sqrt(_EDGES[:-1] * _EDGES[1:])
-        return {"level_db": _f(10 * np.log10(np.mean(x * x) + 1e-20)), "profile": [_f(v) for v in prof],
-                "peaks": [{"hz": _f(centers[i]), "db": _f(prof[i])} for i in top], "ok": self._noise_ok(x)}
-
-    def check(self, audio):
-        self._mark()
-        x = np.abs(np.asarray(audio, np.float32))
-        flags = []
-        if x.size == 0 or float(x.max()) < C.CHECK_SILENT:
-            flags.append("silent")
+    def _set(self, normals, samples, noise):
+        """units, centre and threshold of the applied reference."""
+        self.normals, self.samples, self.noise = normals, samples, noise
+        used = [r for r in normals if r["used"]]
+        motors = list(dict.fromkeys(r["motor"] for r in used))
+        n_block = sum(r["n_block_valid"] for r in used)
+        self.state, self.scene = ("s0", None) if not any(r["used"] for r in samples) else ("faults", None)
+        if used:
+            self.state, self.scene = "diff", None
+            if len(motors) >= C.N_FOR_VERDICT:
+                self.state, self.scene = "range", "M"
+            elif len(motors) == 1 and n_block >= C.BASE_MIN_BLOCKS:
+                self.state, self.scene = "base", "S"
+        if self.scene == "S":
+            self.units = [(f"{r['id']}@{b['idx']}", f"{r['label']} {b['t_s']:g}s", "block", r["id"], b["t_s"], b["lev"])
+                          for r in used for b in r["_blocks"]]
+        elif self.scene == "M":
+            self.units = [(rs[0]["id"], rs[0]["label"], "motor", rs[0]["id"], None, float(np.median([r["_lev"] for r in rs])))
+                          for rs in ([r for r in used if r["motor"] == m] for m in motors)]
         else:
-            hot = x >= C.CHECK_CLIP_LEVEL
-            if hot.any():
-                d = np.diff(np.concatenate([[0], hot.astype(np.int8), [0]]))
-                runs = np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
-                if int(np.sum(runs >= C.CHECK_CLIP_RUN)) >= C.CHECK_CLIP_COUNT:
-                    flags.append("clip")
-        if len(audio) < int((C.REC_PRE_S + C.ENG_MIN_SEGS) * SR):
-            flags.append("short")
-        return {"ok": not flags, "flags": flags}
+            self.units = []
+        self.motors, self.n_block = motors, n_block
+        levs = [u[5] for u in self.units]
+        self.centre = float(np.median(levs)) if levs else None
+        self.thr = max([1.0] + [abs(v - self.centre) for v in levs]) if levs else None
+        for r in used + [r for r in samples if r["used"]]:
+            if self.thr:
+                r["T"] = _r3(abs(r["_lev"] - self.centre)); r["r"] = _r3(abs(r["_lev"] - self.centre) / self.thr)
 
-    def apply(self, noise, normals, faults):
-        self._mark()
-        self._cache.clear()
-        # 체크에 실패한 방 소음(무음 · 너무 짧음)은 기준으로 쓰지 않는다 — 엔진과 같은 약속(소음을 안 잰 것과 같다).
-        # 소음 표는 이전 적용의 바닥을 더하지 않고 잰다(_table 이 noise_p 를 더한다 — 같은 입력이면 같은 결과)
-        self.noise_p = None
-        if noise is not None and len(noise) >= SR and self._noise_ok(noise):
-            self.noise_p = self._table(noise, 0.0).mean(0)
-        # 같은 모터(meta 'motor' 가 같은 녹음)는 먼저 넣은 한 녹음만 기준에 들어간다 — 나머지는 dup_of
-        motor = {r[0]: (r[3].get("motor") if r[3].get("motor") is not None else ("id", r[0])) for r in normals}
-        first, reps, self.dup_of = {}, [], {}
-        for r in normals:
-            if motor[r[0]] in first:
-                self.dup_of[r[0]] = first[motor[r[0]]]
-            else:
-                first[motor[r[0]]] = r[0]
-                reps.append(r)
-        self.normals = [(r[0], r[1]) + self._feat(r[0], r[2], r[3].get("pre_s", C.REC_PRE_S)) for r in reps]
-        self.n_motor = len(reps)
-        self.d = {}
-        for i, (rid, lab, T, _a) in enumerate(self.normals):
-            ds = [self._q(T, T2) for j, (r2, _l, T2, _a2) in enumerate(self.normals) if j != i]
-            ds = [v for v in ds if v is not None]
-            self.d[rid] = min(ds) if ds else None
-        vals = [v for v in self.d.values() if v is not None]
-        self.U = max(float(np.median(vals)), 1e-6) if vals else None
-        n_gate = self.n_motor if self.U is not None else min(self.n_motor, C.N_FOR_VERDICT - 1)
-        # 견본: 녹음 체크 실패(판정 기준이 있으면 구간 부족도)는 듣기용 — 점수 · 상태 대수 · 지도 · 제안에서 뺀다
-        verdict_ref = n_gate >= C.N_FOR_VERDICT
-        self.faults, s_f = [], []
-        for r in faults:
-            T, a = self._feat(r[0], r[2], r[3].get("pre_s", C.REC_PRE_S))
-            chk = self.check(r[2])
-            why = chk["flags"][0] if chk["flags"] else None
-            D = self._D(T) if why is None else None
-            if why is None and verdict_ref and (len(T) < C.ENG_MIN_SEGS or D is None):
-                why = "segments"
-            st = False                          # 칸만 남아 있다 — 엔진과 같이 늘 False(meta 의 값은 읽지 않는다)
-            s_f.append({"id": r[0], "label": r[1],
-                        "s": _f(D / self.U) if (why is None and D is not None and self.U) else None,
-                        "stored": st, "check": chk, "used": why is None, "reason": why})
-            if why is None:
-                self.faults.append((r[0], r[1], T, a, st))
-        self.state = self._state_of(n_gate, len(self.faults))
-        self.axis_stats = self._axis_stats([a for *_x, a in self.normals]) if self.state in ("s1n", "s2") else None
-        s_n = []
-        for r in normals:
-            if r[0] in self.dup_of:
-                s_n.append({"id": r[0], "label": r[1], "s": None, "check": {"ok": True, "flags": []},
-                            "used": False, "dup_of": self.dup_of[r[0]]})
-            else:
-                d = self.d.get(r[0])
-                s_n.append({"id": r[0], "label": r[1], "s": _f(d / self.U) if (d is not None and self.U) else None,
-                            "check": {"ok": True, "flags": []}, "used": True, "dup_of": None})
-        self._fault_s = {f["id"]: f["s"] for f in s_f if f["used"]}
-        if self.state not in ("s1n", "s2"):
-            prop = {"pos": None, "reason": "few_normals"}
-        elif not any(f["s"] is not None for f in s_f):
-            prop = {"pos": None, "reason": "no_faults"}
-        else:
-            best = None
-            for pos in (-1, 0, 1):
-                ring = C.DIAL_RINGS[pos]
-                if any(n["s"] is not None and n["s"] > ring for n in s_n):
-                    continue
-                cut = sum(1 for f in s_f if f["s"] is not None and f["s"] > ring)
-                if best is None or cut > best[1]:
-                    best = (pos, cut)
-            if best is None:
-                prop = {"pos": None, "reason": "none"}
-            elif best[1] == 0:
-                prop = {"pos": None, "reason": "no_split"}
-            else:
-                prop = {"pos": best[0], "reason": "ok"}
-        return {"state": self.state, "n_normal": len(self.normals), "n_motor": self.n_motor,
-                "n_fault": len(self.faults),
-                "noise": None if self.noise_p is None else {"level_db": None},
-                "normals": s_n, "faults": s_f, "proposal": prop, "map": self._map(None, None)}
+    def _rec_win(self, w):
+        r = abs(w["lev"] - self.centre) / self.thr if self.thr and w["ok"] else None
+        return dict(w, T=None if r is None else r * self.thr, r=r)
 
-    def _D(self, T, exclude=()):
-        ds = [(self._q(T, T2), r) for r, _l, T2, _a in self.normals if r not in exclude]
-        ds = [x for x in ds if x[0] is not None]
-        return min(ds)[0] if ds else None
+    def _kind(self, r, hold):
+        if self.state == "faults":
+            return "locked"
+        if self.thr is None:
+            return "none"
+        if hold or r is None:
+            return "hold"
+        return "in" if r <= C.RANK_MARGIN[self.dial_pos] else "out"
 
-    def _axis_stats(self, axes_list):
-        n = len(axes_list)
-        out = {}
-        for k in AXES:
-            v = np.array([a[k] for a in axes_list if a[k] is not None], float)
-            if not len(v):
-                out[k] = None
-                continue
-            med = float(np.median(v))
-            spread = max(1.4826 * float(np.median(np.abs(v - med))), FLOOR[k]) * np.sqrt(1 + 1 / n)
-            margin = max(C.AXIS_MARGIN_K * spread, FLOOR[k])
-            lo, hi = float(v.min()), float(v.max())
-            out[k] = {"center": med, "spread": float(spread), "band": [lo, hi], "ref": [float(x) for x in v],
-                      "edge": [None if SIDE[k] == "up" else lo - margin, hi + margin]}
+    def _rings(self, r):
+        return dict(NO_RING) if r is None else {str(p): bool(r <= C.RANK_MARGIN[p]) for p in C.DIAL_POS}
+
+    def _sum(self, wins):
+        """(kind, hold, r, T, votes) of a take so far: the median over its valid windows."""
+        hold = (self._take_check(wins)["flags"] or [None])[0]
+        rs = [w["r"] for w in wins if w["r"] is not None]
+        r = float(np.median(rs)) if rs and not hold else None
+        return self._kind(r, hold), hold, r, None if r is None else r * self.thr, rs
+
+    def _so_far(self, wins):
+        """The take after these windows - what the live window.take and the result's windows[].take both say."""
+        kind, hold, r, _, rs = self._sum(wins)
+        out = {"n_valid": len(rs), "n_block_valid": sum(1 for w in wins if w["ok"] and w["idx"] % EVERY == 0), "kind": kind, "hold": hold,
+               "r": _r3(r), "provisional": sum(1 for w in wins if w["idx"] % EVERY == 0) < 2, "ring_in": self._rings(r)}
+        if not self.v24:
+            del out["n_block_valid"]
         return out
 
-    @staticmethod
-    def _pairs(ids):
-        """Crude but deterministic: first two = most similar, first and last = most different (the engine reads
-        them on the distance matrix). Reported on both maps — the pair listening does not stop at 5 normals."""
-        return {"near": [ids[0], ids[1]], "far": [ids[0], ids[-1]]} if len(ids) >= 2 else None
+    def _fixed(self):
+        """Is the denominator the smallest width set in advance? (v2.4)"""
+        f = None if self.thr is None else self.thr == 1.0
+        return {"fixed": {"emb": f, "band": f}} if self.v24 else {}
 
-    def _map(self, self_pt, s_self):
-        if self.state in ("s1n", "s2"):
-            pts = []
-            for i, (r, l, _T, _a) in enumerate(self.normals):
-                s = self.d.get(r)
-                pts.append({"id": r, "label": l, "role": "normal", "stored": False,
-                            "r": _f(s / self.U) if (s is not None and self.U) else None, "deg": -95.0 + 40 * i,
-                            "dir": False, "x": None, "y": None})
-            for r, l, _T, _a, st in self.faults:
-                pts.append({"id": r, "label": l, "role": "fault", "stored": st,
-                            "r": self._fault_s.get(r), "deg": 18.0, "dir": True,
-                            "x": None, "y": None})
-            m = {"mode": "polar", "rings": {str(k): v for k, v in C.DIAL_RINGS.items()},
-                 "points": pts, "pairs": self._pairs([p["id"] for p in pts])}
-        else:
-            recs = [(r, l, "normal", False, T) for r, l, T, _a in self.normals] + \
-                   [(r, l, "fault", st, T) for r, l, T, _a, st in self.faults]
-            pts = []
-            for i, (r, l, role, st, T) in enumerate(recs):
-                ang = 2 * np.pi * i / max(1, len(recs))
-                pts.append({"id": r, "label": l, "role": role, "stored": st, "r": None, "deg": None,
-                            "dir": False, "x": _f(0.8 * np.cos(ang)), "y": _f(0.8 * np.sin(ang))})
-            m = {"mode": "mds" if recs else "empty", "points": pts, "pairs": self._pairs([r[0] for r in recs])}
-        if self_pt is not None:
-            m["self"] = self_pt
-        return m
+    def _level(self, db):
+        return {"dbfs": round(db, 1), "over_noise_db": round(db - self.noise["level_db"], 1) if self.noise else None}
 
-    def analyse(self, rec_id, label, audio, pre_s, role="test", exclude_ids=()):
-        self._mark()
-        if self.ANALYSE_SLEEP_S:
-            time.sleep(self.ANALYSE_SLEEP_S)
-        if self.BUSY_PY_S:
-            t_end = time.perf_counter() + self.BUSY_PY_S
-            acc = 0
-            while time.perf_counter() < t_end:
-                acc += 1
-        try:
-            r = self._analyse(rec_id, label, audio, pre_s, role, exclude_ids)
-            self._last[str(rec_id)] = {"origin": r["rec"]["t0_s"], "excl": tuple(exclude_ids or ())}
-            while len(self._last) > 64:
-                self._last.pop(next(iter(self._last)))
-            return r
-        except Exception as e:                  # never raises: errors -> hold
-            r = self._analyse_empty(rec_id, label, audio, pre_s, role)
-            r["verdict"]["hold"] = "segments"
-            r["error"] = str(e)
-            return r
+    def _axes(self, n):
+        ref = [0.0] * len(self.units)
+        return [{"key": k, "value": 0.0, "valid": True, "unit": UNITS[k], "aux": {"mode": "dbfs"} if k == "loud" else {},
+                 "z": 0.0 if ref else None, "center": 0.0 if ref else None, "spread": 1.0 if ref else None,
+                 "band": [-1.0, 1.0] if ref else None, "edge": [None if SIDES[k] == "up" else -2.0, 2.0] if ref else [None, None],
+                 "side": SIDES[k], "out": False, "ref": ref, "dist": [0.0] * n} for k in AXES]
 
-    def _analyse_empty(self, rec_id, label, audio, pre_s, role):
-        return {"rec": {"id": rec_id, "label": label, "role": role, "dur_s": round(len(audio) / SR - pre_s, 3),
-                        "pre_s": pre_s, "t0_s": pre_s, "t0_mode": "quiet", "align": "none", "segs": 0,
-                        "check": self.check(audio)},
-                "state": self.state,
-                "verdict": {"kind": "hold", "hold": None, "s": None, "D": None, "U": None, "p": None,
-                            "far_ref": None, "far_ratio": None, "ring_in": {"-1": None, "0": None, "1": None}},
-                "axes": [{"key": k, "value": None, "valid": False, "unit": UNITS[k], "aux": {}, "z": None,
-                          "center": None, "spread": None, "band": None, "edge": [None, None],
-                          "side": SIDE[k], "out": False, "ref": [], "trace": []} for k in AXES],
-                "map": {"mode": "empty", "points": []}, "diff": None, "box": None,
-                "nearest": {"normal": None, "fault": None}, "level": {"dbfs": None, "over_noise_db": None},
-                "disp": disp_bundle(audio, pre_s)}
+    def _map(self):
+        pts = [{"id": u[0], "label": u[1], "role": "normal", "kind": u[2], "take_id": u[3], "t_s": u[4],
+                "r": _r3(abs(u[5] - self.centre) / self.thr), "deg": 0.0, "dir": False, "x": None, "y": None}
+               for u in self.units]
+        return {"mode": "polar" if pts else "empty", "rings": dict(MARGINS) if pts else None, "points": pts, "pairs": None}
 
-    def _analyse(self, rec_id, label, audio, pre_s, role, exclude_ids):
-        chk = self.check(audio)
-        excl = set(exclude_ids) | {rec_id}
-        excl |= {self.dup_of[e] for e in list(excl) if e in self.dup_of}     # 사본을 빼면 그 모터의 대표도 뺀다
-        T = self._table(audio, pre_s)
-        ax = self._axes_raw(audio, pre_s)
-        refs = [(r, l, T2) for r, l, T2, _a in self.normals if r not in excl]
-        D, near = None, None
-        if refs and len(T):
-            ds = sorted((self._q(T, T2), r, l) for r, l, T2 in refs)
-            D, near = ds[0][0], ds[0][1]
-        fnear = None
-        fds = [(self._q(T, T2), r) for r, l, T2, _a, _st in self.faults if r not in excl]
-        fds = [x for x in fds if x[0] is not None]
-        if fds:
-            fnear = min(fds)[1]
-        nn = len(self.normals)
-        s = (D / self.U) if (D is not None and nn >= 2 and self.U) else None
-        ring_in = {str(k): (None if s is None else bool(s <= v)) for k, v in C.DIAL_RINGS.items()}
-        hold = None
-        if "silent" in chk["flags"]:
-            hold = "silent"
-        elif "clip" in chk["flags"]:
-            hold = "clip"
-        elif len(T) < C.ENG_MIN_SEGS:
-            hold = "segments"
-        if hold:
-            kind = "hold"
-        elif self.state in ("s0", "diff"):
-            kind = "none"
-        elif self.state == "s1f":
-            kind = "locked"
-        else:
-            kind = "in" if ring_in["0"] else "out"
-        dmax = max([v for v in self.d.values() if v is not None], default=None)
-        far_ref = None
-        if dmax:
-            far_ref = next((l for r, l, _T, _a in self.normals if self.d.get(r) == dmax), None)
-        p = None
-        if D is not None and self.d:
-            p = (1 + sum(1 for v in self.d.values() if v is not None and v >= D)) / (len(self.d) + 1)
-        stats = self.axis_stats
-        if stats is None and self.state == "s1f" and self.faults:
-            stats = self._axis_stats([a for *_x, a, _st in self.faults])
-        axes = []
-        for k in AXES:
-            v = ax[k]
-            st = (stats or {}).get(k)
-            z = out = None
-            if st and v is not None:
-                z = (v - st["center"]) / st["spread"]
-                hi_edge = st["edge"][1]
-                lo_edge = st["edge"][0]
-                out = bool(v > hi_edge or (lo_edge is not None and v < lo_edge)) if self.state in ("s1n", "s2") else False
-            axes.append({"key": k, "value": _f(v), "valid": v is not None, "unit": UNITS[k],
-                         "aux": {"basis": "pitch"} if k == "wobble" else {},
-                         "z": _f(z), "center": _f(st["center"]) if st else None,
-                         "spread": _f(st["spread"]) if st else None,
-                         "band": st["band"] if st else None, "edge": st["edge"] if st else [None, None],
-                         "side": SIDE[k], "out": bool(out), "ref": st["ref"] if st else [],
-                         "trace": [_f(v)] * max(len(T), 0)})
-        up = [(a["z"], a["key"]) for a in axes if a["z"] is not None and a["z"] > 1.0]
-        deg = MAP_DEG[max(up)[1]] if up else 0.0
-        self_pt = {"id": rec_id, "label": label, "r": _f(s), "deg": deg if s is not None else None,
-                   "dir": bool(up), "x": None if s is not None else 0.0, "y": None if s is not None else 0.0}
-        diff = box = None
-        if near is not None and len(T):
-            Ti = next(T2 for r, l, T2 in refs if r == near)
-            S = min(len(T), len(Ti))
-            val = (T[:S] - Ti[:S]).T
-            allT = np.stack([T2[:S] for _r, _l, T2 in refs if len(T2) >= S])
-            flag = np.where(T[:S].T > allT.max(0).T + C.DIFF_MARGIN_DB, 1,
-                            np.where(T[:S].T < allT.min(0).T - C.DIFF_MARGIN_DB, -1, 0))
-            diff = {"rows": 30, "cols": int(S), "f_edges": [float(e) for e in _EDGES],
-                    "val": [[_f(x) for x in row] for row in val], "flag": flag.astype(int).tolist()}
-            if np.any(flag != 0):
-                rows_hit = np.nonzero(np.any(flag != 0, axis=1))[0]
-                cols_hit = np.nonzero(np.any(flag != 0, axis=0))[0]
-                # seg_lo · seg_hi = 1-based inclusive 1 s segments counted from rec.t0_s (= pre_s here),
-                # the engine's convention (scoring._box)
-                box = {"f_lo": float(_EDGES[rows_hit.min()]), "f_hi": float(_EDGES[rows_hit.max() + 1]),
-                       "seg_lo": int(cols_hit.min()) + 1, "seg_hi": int(cols_hit.max()) + 1,
-                       "mean_db": _f(float(np.mean(val[flag != 0]))), "sign": int(np.sign(np.sum(flag)) or 1)}
-        x = np.asarray(audio, np.float64)[int(round(pre_s * SR)):]
-        dbfs = 10 * np.log10(np.mean(x * x) + 1e-20) if len(x) else None
-        nl = None
-        if self.noise_p is not None and dbfs is not None:
-            nl = dbfs - 10 * np.log10(np.mean(10 ** (self.noise_p / 10)) * 30 + 1e-20)
-        return {"rec": {"id": rec_id, "label": label, "role": role, "dur_s": round(len(audio) / SR - pre_s, 3),
-                        "pre_s": float(pre_s), "t0_s": float(pre_s), "t0_mode": "quiet", "align": "ok",
-                        "segs": int(len(T)), "check": chk},
-                "state": self.state,
-                "verdict": {"kind": kind, "hold": hold, "s": _f(s), "D": _f(D), "U": _f(self.U) if nn else None,
-                            "p": _f(p), "far_ref": far_ref,
-                            "far_ratio": _f(D / dmax) if (D is not None and dmax) else None,
-                            "ring_in": ring_in},
-                "axes": axes,
-                "map": self._map(self_pt, s),
-                "diff": diff, "box": box,
-                "nearest": {"normal": near, "fault": fnear},
-                "level": {"dbfs": _f(dbfs), "over_noise_db": _f(nl)},
-                "disp": disp_bundle(audio, pre_s)}
+    # -- the engine API ----------------------------------------------------------------------------------------------
+    def info(self):
+        return {"name": self.name, "version": self.version, "embedding": self.embedding, "embedding_note": self.embedding_note,
+                "window_s": C.ANA_WIN_S, "hop_s": C.ANA_HOP_S, "block_every": EVERY, "margins": dict(MARGINS), "provisional": True}
 
-    def variants(self, rec_id, audio, pre_s):
-        self._mark()
-        ladder = []
-        last = self._last.get(str(rec_id)) or {}
-        skip = (rec_id,) + tuple(last.get("excl") or ())       # the ids the original analysis skipped
-        for db in C.INJECT_DB:
-            y = self.inject(audio, db, tuple(C.INJECT_BAND), C.INJECT_FROM_SEG, pre_s, origin_s=last.get("origin"))
-            r = self._analyse(f"{rec_id}+{db}", "v", y, pre_s, "test", skip)
-            ladder.append({"db": db, "s": r["verdict"]["s"], "deg": r["map"]["self"]["deg"],
-                           "dir": r["map"]["self"]["dir"],
-                           "in": r["verdict"]["ring_in"], "axes": r["axes"], "diff": r["diff"],
-                           "box": r["box"], "disp": r["disp"]})
-        return {"rec_id": rec_id, "ladder": ladder}
+    def apply(self, noise, normals, samples):
+        self._enter("apply")
+        if self.bad_apply:
+            return dict(self._applied_info(), error="apply_failed")
+        self._set(self._rows(normals), self._rows(samples), self.noise_info(noise) if noise is not None else None)
+        return self._applied_info()
+
+    def _applied_info(self):
+        pub = [{k: v for k, v in r.items() if not k.startswith("_")} for r in self.normals]
+        for r in pub:
+            r["motor_no"] = self.motors.index(r["motor"]) + 1 if r["used"] else None
+        smp = [dict({k: v for k, v in r.items() if not k.startswith("_")}, ring_in=self._rings(r["r"])) for r in self.samples]
+        used = [r for r in self.normals if r["used"]]
+        has = any(r["used"] for r in self.samples)
+        reason = "no_faults" if not has else ("ok" if self.thr else "few_normals")
+        return {"state": self.state, "scene": self.scene, "has_samples": has, "embedding": self.embedding,
+                "n_motor": len(self.motors), "n_take": len(used), "n_win": sum(r["n_win"] for r in used), "n_block": self.n_block,
+                "n_sample": sum(1 for r in self.samples if r["used"]), "unit": {"S": "block", "M": "motor"}.get(self.scene),
+                "n_unit": len(self.units) or None, "thr": _r3(self.thr) if self.thr else None, "U": {"emb": 1.0, "band": 1.0},
+                "margins": dict(MARGINS), "floored": bool(self.thr == 1.0), "outlier": None,
+                "noise": dict(self.noise, used=True, over_db=None) if self.noise else None,
+                "normals": pub, "samples": smp, "proposal": {"pos": 0 if reason == "ok" else None, "reason": reason},
+                "axes": self._axes(0) if self.state != "s0" else None, "map": self._map()}
+
+    def noise_info(self, noise):
+        self._enter("noise_info")
+        ok = noise is not None and len(noise) >= C.NOISE_MIN_S * C.SR
+        return {"level_db": round(_db(noise), 1) if ok else None, "profile": [-60.0] * C.ENG_NBANDS if ok else None, "peaks": [],
+                "ok": bool(ok), "flags": [] if ok else ["short"], "dur_s": 0.0 if noise is None else round(len(noise) / C.SR, 3)}
+
+    def check(self, audio):
+        self._enter("check")
+        wins = self._wins(audio)
+        blocks = [w for w in wins if w["idx"] % EVERY == 0]
+        return dict(self._take_check(wins), dur_s=round(len(audio) / C.SR, 3), n_block=len(blocks),
+                    n_block_valid=sum(1 for w in blocks if w["ok"]))
+
+    def window(self, take_id, x_10s, idx, t_s=None, role="test", meta=None):
+        self._enter("window", take_id)
+        w = self._win(x_10s, int(idx))
+        if int(idx) == 0:                               # a new take, or the same one again under a new reference
+            self.live_windows[take_id] = {}
+        wins = self.live_windows.setdefault(take_id, {})
+        wins[int(idx)] = w
+        w, far = self._rec_win(w), [self._rec_win(wins[k]) for k in sorted(wins)]
+        (_, _, r, T, rs), so_far, m = self._sum(far), self._so_far(far), C.RANK_MARGIN[self.dial_pos]
+        return {"take_id": take_id, "idx": int(idx), "t_s": float(w["t_s"] if t_s is None else t_s), "role": role,
+                "state": self.state, "scene": self.scene, "embedding": self.embedding,
+                "check": {"ok": w["ok"], "flags": w["flags"]}, "steady": {"f0_hz": None, "f0_rel": None, "level_db": 0.0},
+                "axes": {k: {"value": 0.0, "z": None} for k in AXES},
+                "scores": {"emb": _r3(w["r"]), "band": _r3(w["r"]), "r_emb": _r3(w["r"]), "r_band": _r3(w["r"]), "axes": 0.0,
+                           "T": _r3(w["T"]), "r": _r3(w["r"]), "thr": _r3(self.thr) if self.thr else None, "top": "band",
+                           "top_axis": "loud"},
+                "ring_in": self._rings(w["r"]), "kind": self._kind(w["r"], None if w["ok"] else w["flags"][0]),
+                "provisional": so_far["provisional"],
+                "take": dict(so_far, n_win=len(wins), T=_r3(T), G_emb=_r3(r), G_band=_r3(r), r_emb=_r3(r), r_band=_r3(r), top="band",
+                             top_axis="loud", n_in=sum(1 for v in rs if v <= m), n_out=sum(1 for v in rs if v > m), **self._fixed()),
+                "level": self._level(w["lev"])}
+
+    def _result(self, take_id, label, audio, role):
+        wins = [self._rec_win(w) for w in self._wins(audio)]
+        kind, hold, r, T, rs = self._sum(wins)
+        chk, judged = self._take_check(wins), kind in ("in", "out")
+        m = C.RANK_MARGIN[self.dial_pos]
+        used = [x for x in self.normals if x["used"] and x["_lev"] is not None]
+        lev = float(np.median([w["lev"] for w in wins])) if wins else _db(audio)
+        near = min(used, key=lambda x: abs(x["_lev"] - lev))["id"] if used else None
+        smp = [x for x in self.samples if x["used"] and x["_lev"] is not None and x["id"] != take_id]
+        sha = hashlib.sha1(np.asarray(audio, np.float32).tobytes()).hexdigest()
+        return {"rec": {"id": take_id, "label": label, "role": role, "dur_s": round(len(audio) / C.SR, 3), "n_win": len(wins),
+                        "n_block": sum(1 for w in wins if w["idx"] % EVERY == 0), "n_valid": chk["n_valid"],
+                        "n_block_valid": sum(1 for w in wins if w["idx"] % EVERY == 0 and w["ok"]), "check": chk},
+                "state": self.state, "scene": self.scene, "embedding": self.embedding,
+                "verdict": {"kind": kind, "hold": hold if kind == "hold" else None, "r": _r3(r), "T": _r3(T),
+                            "thr": _r3(self.thr) if self.thr else None, "G_emb": _r3(r), "G_band": _r3(r), "r_emb": _r3(r),
+                            "r_band": _r3(r), "A": 0.0, "top": "band" if judged else None, "top_axis": "loud" if judged else None,
+                            "n_in": sum(1 for v in rs if v <= m) if judged else None,
+                            "n_out": sum(1 for v in rs if v > m) if judged else None, "ring_in": self._rings(r),
+                            "margin": m if judged else None, "far_ref": self.units[0][1] if judged else None, "far_ratio": _r3(r),
+                            "provisional": False, "unit_based": any(x["_sha"] == sha for x in used), **self._fixed()},
+                "axes": self._axes(len(wins)),
+                "windows": [{"idx": w["idx"], "t_s": w["t_s"], "check": {"ok": w["ok"], "flags": w["flags"]}, "vote": w["r"] is not None,
+                             "T": _r3(w["T"]), "r": _r3(w["r"]), "emb": _r3(w["r"]), "band": _r3(w["r"]), "r_emb": _r3(w["r"]),
+                             "r_band": _r3(w["r"]), "axes": [0.0] * 5, "steady": {"f0_rel": None, "level_db": 0.0},
+                             "near": {"id": near, "t_s": 0.0} if near else None, "ref": False,
+                             **({"ring_in": self._rings(w["r"]), "take": self._so_far(wins[:i + 1])} if self.v24 else {})}
+                            for i, w in enumerate(wins)],
+                "map": dict(self._map(), self={"id": take_id, "label": label, "r": _r3(r), "deg": 90.0, "dir": True, "x": None,
+                                               "y": None, "trail": [_r3(w["r"]) for w in wins]}),
+                "diff": None, "box": None, "nearest": {"normal": near, "t_s": 0.0 if near else None, "sample": smp[0]["id"] if smp else None},
+                "level": self._level(lev), "disp": self.display(audio)}
+
+    def finish(self, take_id, label, audio, role="test", meta=None):
+        self._enter("finish", take_id)
+        self.live_windows.pop(take_id, None)
+        return self._result(take_id, label, audio, role)
+
+    def analyse(self, take_id, label, audio, role="test", meta=None):
+        self._enter("analyse", take_id)
+        return self._result(take_id, label, audio, role)
+
+    def variants(self, take_id, audio):
+        self._enter("variants", take_id)
+        res = self._result(take_id, "", audio, "test")
+        base, why = res["verdict"], None
+        if not self.thr:
+            why = "state"
+        elif any(x["used"] for x in self.samples):
+            why = "samples"
+        elif base["kind"] == "hold":
+            why = "hold"
+        elif res["rec"]["n_block_valid"] < C.TAKE_MIN_VALID:
+            why = "short"                               # no two 10 s pieces that share no sound
+        rows = []
+        for db in C.INJECT_DB if why is None else ():
+            r = (base["r"] or 0.0) + db
+            rows.append({"db": db, "r": _r3(r), "T": _r3(r * self.thr), "kind": self._kind(r, None), "hold": None, "ring_in": self._rings(r),
+                         "G_emb": r, "G_band": r, "r_emb": r, "r_band": r, "top": "band", "top_axis": "sharp", "deg": 18.0, "dir": True,
+                         "axes": self._axes(1), "diff": None, "box": None, "disp": self.display(audio)})
+        return {"take_id": take_id, "band": list(C.INJECT_BAND), "windows": None if why else "blocks", "r0": None if why else base["r"],
+                "ladder": rows, "reason": why}
 
     def live(self, x_1s):
-        self._mark()
-        a = self._axes_raw(x_1s, 0.0)
-        st = self.axis_stats
-        z = [(_f((a[k] - st[k]["center"]) / st[k]["spread"]) if (st and st.get(k) and a[k] is not None) else None)
-             for k in AXES]
-        return {"values": [_f(a[k]) for k in AXES], "valid": [a[k] is not None for k in AXES], "z": z}
+        self._enter("live")
+        return {"values": [_db(x_1s)] * 5, "valid": [True] * 5, "z": [None] * 5}
 
-    def display(self, audio, pre_s):
-        self._mark()
-        return disp_bundle(audio, pre_s)
+    def display(self, audio):
+        cols = 10
+        return {"env": [[-0.1, 0.1]] * cols, "spec": base64.b64encode(bytes(C.DISP_ROWS * cols)).decode(), "cols": cols,
+                "rows": C.DISP_ROWS, "hop_s": round(len(audio) / C.SR / cols, 4), "dur_s": round(len(audio) / C.SR, 3),
+                "f_lo": C.DISP_FMIN, "f_hi": C.DISP_FMAX}
 
-    def ab_audio(self, a, b, band):
-        self._mark()
-        n = int(C.AB_PART_S * SR)
-        o = min(int(2 * SR), max(0, min(len(a), len(b)) - n))
-        A, B = np.asarray(a[o:o + n], np.float32), np.asarray(b[o:o + n], np.float32)
-        if band is not None:
-            from scipy.signal import butter, sosfiltfilt
-            sos = butter(4, [band[0], min(band[1], SR / 2 - 100)], btype="bandpass", fs=SR, output="sos")
-            A, B = sosfiltfilt(sos, A).astype(np.float32), sosfiltfilt(sos, B).astype(np.float32)
-        return np.concatenate([A, B] * C.AB_REPEAT).astype(np.float32)
+    def ab_audio(self, a, b, band=None, start_a=None, start_b=None):
+        self._enter("ab_audio")
+        n = int(C.AB_PART_S * C.SR)
+        return np.concatenate([np.asarray(a[:n]), np.asarray(b[:n])] * C.AB_REPEAT).astype(np.float32)
 
-    def inject(self, audio, gain_db, band=(3000, 7000), from_seg=C.INJECT_FROM_SEG, pre_s=C.REC_PRE_S,
-               origin_s=None, rec_id=None):
-        """Band gain from segment `from_seg` (1-based, counted from the origin) on. Origin: origin_s, else the
-        origin of rec_id's last analysis, else pre_s (the stub's t0)."""
-        self._mark()
-        x = np.asarray(audio, np.float32).copy()
-        band = tuple(band) if band is not None else tuple(C.INJECT_BAND)
-        from_seg = int(from_seg) if from_seg is not None else int(C.INJECT_FROM_SEG)
-        pre_s = float(pre_s) if pre_s is not None else float(C.REC_PRE_S)
-        if origin_s is None and rec_id is not None:
-            origin_s = (self._last.get(str(rec_id)) or {}).get("origin")
-        if origin_s is None:
-            origin_s = pre_s
-        s0 = max(0, int(round((float(origin_s) + (from_seg - 1) * C.ENG_SEG_S) * SR)))
-        if s0 >= len(x):
-            return x
-        seg = x[s0:]
-        X = np.fft.rfft(seg)
-        f = np.fft.rfftfreq(len(seg), 1.0 / SR)
-        g = np.ones_like(f)
-        g[(f >= band[0]) & (f <= band[1])] = 10 ** (gain_db / 20)
-        x[s0:] = np.fft.irfft(X * g, n=len(seg)).astype(np.float32)
-        return x
+    def inject(self, audio, gain_db, band=None):
+        self._enter("inject")
+        return np.clip(np.asarray(audio, np.float32) * 10 ** (gain_db / 20.0), -1.0, 1.0)

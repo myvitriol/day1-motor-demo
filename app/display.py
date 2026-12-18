@@ -72,18 +72,6 @@ def env_frames(seg: np.ndarray, nf: int = None) -> list:
     return [[round(float(a), 4), round(float(b), 4)] for a, b in zip(lo, hi)]
 
 
-def disp_bundle(audio: np.ndarray, pre_s: float) -> dict:
-    """Whole-recording display bundle for the result view (same grid and colours as the live stream)."""
-    audio = np.asarray(audio, dtype=np.float32)
-    g, n = C.DISP_HOP, C.DISP_NFFT
-    nf = max(1, (len(audio) - n) // g + 1) if len(audio) >= n else 1
-    spec = pack_spec(spec_rows(audio))
-    env = env_frames(audio, nf)
-    return {"env": env, "spec": spec["b64"], "cols": spec["cols"], "rows": spec["rows"],
-            "hop_s": C.DISP_HOP_S, "t0_col": int(round(pre_s / C.DISP_HOP_S)),
-            "f_lo": C.DISP_FMIN, "f_hi": C.DISP_FMAX}
-
-
 def wav_bytes(seg: np.ndarray, sr: int = None) -> bytes:
     """16-bit mono WAV bytes (playback over HTTP)."""
     pcm = (np.clip(np.asarray(seg, dtype=np.float32), -1, 1) * 32767).astype("<i2")
@@ -94,7 +82,3 @@ def wav_bytes(seg: np.ndarray, sr: int = None) -> bytes:
         w.setframerate(int(sr or C.SR))
         w.writeframes(pcm.tobytes())
     return bio.getvalue()
-
-
-def wav_b64(seg: np.ndarray) -> str:
-    return base64.b64encode(wav_bytes(seg)).decode()

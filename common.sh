@@ -24,10 +24,15 @@ SELFTEST_MANIFEST=".selftest_examples/examples.json"
 # 환경이어야 한다(바꾸면 양쪽 · doctor.py 를 같이). 시작 시각까지 보므로 같은 venv python 으로 띄운
 # 다른 프로그램(노트북 kernel · 테스트)은 걸리지 않는다. 확인은 TERM 직전 · 기다리는 매초 · KILL
 # 직전에 다시 한다 — 기다리는 사이에 데모가 끝나고 PID 가 재사용돼도 남을 죽이지 않는다.
+#   - 6번째 줄(서버가 도는 실제 폴더, pwd -P)이 이 폴더가 아니다 → 돌고 있는 데모의 폴더를 통째로 복사해 lock 까지 따라온
+#     것이다. 명령줄 · 시작 시각은 원본 데모와 다 맞으므로 그것만 보면 사본이 원본을 끈다 — 신호 없이 복사된 lock 만
+#     지운다.
+#   - 6번째 줄이 없는 옛 lock(5줄)이면 어느 폴더의 데모인지 살아 있는 프로세스에게 묻는다(_runs_here: 명령줄의 run.py 경로). 이 폴더의
+#     run.py 를 돌리고 있다는 증거가 없으면 신호 없이 lock 만 지운다 — 옛 버전의 폴더를 복사한 사본이 원본 데모를 껐다.
 #   - 신원이 다르다 → 손대지 않고 낡은 lock 만 지운다.
 #   - 신원 줄이 없다(옛 버전 lock · 서버가 ps 를 못 돌림) → 신호 없이 멈추는 방법만 알리고 lock 은 둔다.
 # 예전 판정("명령줄이 lock 3번째 줄의 python 으로 시작하는가")은 같은 venv python 으로 띄운 아무
-# 스크립트나 데모로 알았고(r86 F10 실측: 남의 프로세스가 TERM · KILL 을 받았다), 3번째 줄이 없을 때의
+# 스크립트나 데모로 알았고(실측: 남의 프로세스가 TERM · KILL 을 받았다), 3번째 줄이 없을 때의
 # 'python … run.py' 모양 판정은 그보다 넓었다 — 둘 다 뺐다.
 # 이 파일의 함수는 bash 3.2 · dash 에서 돈다: 배열 없음, if · case · $(...) · sed -n Np 만.
 
@@ -49,8 +54,46 @@ _demo_is() {
   return 0
 }
 
+# pid → 그 프로세스의 작업 폴더(Linux 는 /proc, macOS 는 lsof). 모르면 빈 문자열.
+_cwd_of() {
+  readlink "/proc/$1/cwd" 2>/dev/null || lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1 || true
+}
+
+# pid cmd here → 0 이면 그 프로세스(명령줄 cmd)가 폴더 here 의 run.py 를 돌리고 있다. 6번째 줄이 없는 옛 lock 에만 쓴다. doctor.py 도 부른다.
+# ps 는 인자를 빈칸으로 이어 보여 주므로 경로 안의 빈칸과 구분되지 않는다 — 첫 run.py 앞부분에서 절대 경로로 읽을 수 있는 자리를 앞에서부터
+# 하나씩 대 보고, run.py 가 실제로 있는 첫 자리로 정한다. 파일이 아니라 폴더끼리 견준다(-ef): hard link 로 만든 사본의 run.py 는 같은
+# 파일이다. 절대 경로가 아니면(python run.py) 작업 폴더에 이어 본다.
+_runs_here() {
+  local here head rest tail cwd
+  here="$3"
+  case "$2" in *run.py*) ;; *) return 1 ;; esac
+  head="${2%%run.py*}"
+  rest="${2#*run.py}"
+  case "$rest" in "" | " "*) ;; *) return 1 ;; esac          # run.pyc · run.py.bak
+  case "$head" in "" | */ | *" ") ;; *) return 1 ;; esac      # myrun.py
+  tail="$head"
+  while :; do
+    case "$tail" in
+      /*)
+        if [ -f "${tail}run.py" ]; then
+          if [ "$tail" -ef "$here" ]; then return 0; fi
+          return 1
+        fi
+        ;;
+    esac
+    case "$tail" in
+      *" "*) tail="${tail#* }" ;;
+      *) break ;;
+    esac
+  done
+  case "$tail" in /*) return 1 ;; esac                        # 절대 경로인데 그 자리에 run.py 가 없다 — 옮겨졌거나 지워졌다
+  cwd="$(_cwd_of "$1")"
+  if [ -n "$cwd" ] && [ -f "$cwd/${tail}run.py" ] && [ "$cwd/$tail" -ef "$here" ]; then return 0; fi
+  return 1
+}
+
 stop_demo() {
-  local here lock old_pid want_cmd want_start now_cmd
+  local here lock old_pid want_cmd want_start want_here now_cmd
   here="$1"
   lock="$here/.run.lock"
   [ -f "$lock" ] || return 0
@@ -60,8 +103,15 @@ stop_demo() {
   old_pid="$(head -1 "$lock" 2>/dev/null | tr -dc '0-9' || true)"
   want_cmd="$(sed -n 4p "$lock" 2>/dev/null | tr -d '\r' || true)"      # 서버가 잰 ps 명령줄
   want_start="$(sed -n 5p "$lock" 2>/dev/null | tr -d '\r' || true)"    # 서버가 잰 ps 시작 시각
+  want_here="$(sed -n 6p "$lock" 2>/dev/null | tr -d '\r' || true)"     # 서버가 도는 폴더(옛 lock 이면 빈 칸)
   if [ -z "$old_pid" ] || ! kill -0 "$old_pid" 2>/dev/null; then
     rm -f "$lock"                   # 이미 끝난 데모가 남긴 lock — 조용히 치운다
+    return 0
+  fi
+  # 글자가 다르면 -ef(같은 폴더인가)로 한 번 더 본다 — 대소문자를 안 가리는 디스크(macOS)에서 경로 표기만 다를 수 있다
+  if [ -n "$want_here" ] && [ "$want_here" != "$(cd "$here" && pwd -P)" ] && [ ! "$want_here" -ef "$here" ]; then
+    echo "      .run.lock was copied from another folder - the demo running there (pid $old_pid) is left alone"
+    rm -f "$lock"
     return 0
   fi
   if [ -z "$want_cmd" ] || [ -z "$want_start" ]; then
@@ -92,6 +142,12 @@ stop_demo() {
     rm -f "$lock"
     return 0
   fi
+  if [ -z "$want_here" ] && ! _runs_here "$old_pid" "$want_cmd" "$here"; then
+    echo "      .run.lock (older demo version) does not name its folder, and pid $old_pid does not run this one - left alone"
+    echo "      if it is the demo of this folder after all, stop it in its terminal (Ctrl+C) or with: kill $old_pid"
+    rm -f "$lock"
+    return 0
+  fi
   echo "      stopping the running demo (pid $old_pid)"
   kill "$old_pid" 2>/dev/null || true
   for _ in 1 2 3 4 5; do
@@ -111,12 +167,13 @@ stop_demo() {
 #   - repo 커밋: git pull 로 엔진 · 예시 생성기 · 화면이 바뀌면 예시 재생성과 검증(doctor ·
 #     selftest)을 다시 거친다. click 데모는 따로 받는 엔진 repo 의 커밋도 넣었지만 여기는 엔진이
 #     repo 안에 있어 커밋 하나로 충분하다.
-#   - requirements.txt checksum: git 없이 복사해 온 폴더에서도 의존성이 바뀌면 다시 설치한다.
+#   - requirements.txt · requirements-embedding.txt checksum: git 없이 복사해 온 폴더에서도 의존성이 바뀌면 다시 설치한다.
+#   - DAL 커밋(없으면 none): embedding 을 불러 쓰는 DAL 이 생기거나 바뀌면 embedding 확인을 다시 거친다.
 # git 은 이 폴더가 **자기 repo 의 맨 위**일 때만 믿는다 — git 이 아닌 복사본이 다른 repo 안에
 # 놓이면 `git -C` 가 바깥 repo 의 HEAD 를 읽어 엉뚱한 키가 된다. `--verify -q` 인 이유: 커밋이
 # 하나도 없는 repo 에서 그냥 `rev-parse HEAD` 는 "HEAD" 를 찍고 실패해 키가 두 줄이 된다(실측).
 ready_key() {
-  local here demo top req
+  local here demo top req emb dal dalref
   here="$1"
   demo="nogit"
   top="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -127,20 +184,47 @@ ready_key() {
   if [ -f "$here/requirements.txt" ]; then
     req="$(cksum < "$here/requirements.txt" | awk '{print $1}' || true)"
   fi
-  printf '%s req=%s\n' "$demo" "${req:-none}"
+  emb="none"
+  if [ -f "$here/requirements-embedding.txt" ]; then
+    emb="$(cksum < "$here/requirements-embedding.txt" | awk '{print $1}' || true)"
+  fi
+  # DAL(embedding 을 불러 쓰는 곳)이 생기거나 · 사라지거나 · 다른 커밋이 되면 준비를 다시 돈다. 읽기만 한다.
+  dalref="none"
+  if dal="$(dal_dir "$here")"; then
+    dalref="nogit"
+    if [ -e "$dal/.git" ]; then
+      dalref="$(git -C "$dal" rev-parse --verify -q HEAD 2>/dev/null || echo nocommit)"
+    fi
+  fi
+  printf '%s req=%s emb=%s dal=%s\n' "$demo" "${req:-none}" "${emb:-none}" "$dalref"
+}
+
+# DAL(사내 audio 라이브러리 — ECHO embedding 을 그 wrapper 로 불러 쓴다)의 위치를 찾는다.
+# 순서: DAL_PATH → 지난 setup 이 쓴 곳(.lock/dal_path) → 이 폴더 옆의 ../DAL. 찾으면 그 경로를 찍고 0, 없으면 1.
+# DAL 폴더는 **읽기만** 한다 — checkout 하지도, 그 안에 설치하지도, 무엇을 쓰지도 않는다(venv 에 경로 한 줄만 건다).
+dal_dir() {
+  local here cand
+  here="$1"
+  for cand in "${DAL_PATH:-}" "$(cat "$here/.lock/dal_path" 2>/dev/null || true)" "$(dirname "$here")/DAL"; do
+    if [ -n "$cand" ] && [ -f "$cand/DAL/models/echo_wrapper.py" ]; then
+      (cd "$cand" && pwd -P)
+      return 0
+    fi
+  done
+  return 1
 }
 
 # 합성 예시(데모용 · selftest 용)의 manifest 둘과 거기 적힌 파일이 **전부** 있고, 앱이 찾는 id 가 manifest
 # 에 다 있으면 0. run.sh 가 setup 필요 여부를 정할 때 쓴다 — 누가 예시 폴더나 그 안의 WAV 하나를 지웠으면
-# setup 이 다시 만든다(지운 것이 기본 리허설 예시면 서버가 뜨자마자 끝났다, r86 F22). $1 = repo,
+# setup 이 다시 만든다(지운 것이 기본 리허설 예시면 서버가 뜨자마자 끝났다). $1 = repo,
 # $2 = venv python. python 이 없으면 manifest 존재만 본다(그때는 어차피 setup 이 돈다). 보는 것은 존재뿐이다 —
 # 내용(해독 · rate · 길이) 검사는 doctor.py 가 한다. manifest 해석은 앱(app/session.py _load_examples ·
 # _resolve_presets)과 같은 규칙: 목록 그대로이거나 items · examples · files 중 처음 비어 있지 않은 것, id 없는
 # 항목은 건너뛰고, file 이 없으면 <id>.wav. 목록이 비었거나 어떤 예외든 '없음'으로 친다(setup 이 다시 만든다).
-# 앱이 찾는 id(r86 2차 F22 — '{"items":[{}]}' 나 room_noise 하나뿐인 manifest 도 통과해 기본 리허설이 죽었다):
+# 앱이 찾는 id('{"items":[{}]}' 나 room_noise 하나뿐인 manifest 도 통과해 기본 리허설이 죽었다):
 #   - 기본 예시: 데모 세트는 config DEFAULT_EXAMPLE(--file 없는 --source file), selftest 세트는 SELFTEST_FILE
 #   - room_noise(예시 시나리오의 방 소음 · selftest)
-#   - 예시 시나리오 s1n · s1f · s2 가 쓰는 id 전부 — manifest 의 presets 가 있으면 그것, 없으면 config PRESETS
+#   - 예시 시나리오 base · range · faults · range_samples 가 쓰는 id 전부 — manifest 의 presets 가 있으면 그것, 없으면 config PRESETS
 #     (앱과 같다). 그 시나리오가 없거나 비었거나 칸이 목록이 아니어도 '없음'(앱은 그 버튼을 빼거나 비운다).
 # config 는 app/config.py 를 경로로 읽는다(sys.path 를 건드리지 않는다 — config 는 os · pathlib 만 쓴다).
 examples_present() {
@@ -168,11 +252,12 @@ def ids(entries):                 # 시나리오의 칸 하나: id 문자열이�
             if (x.get("id") if isinstance(x, dict) else x)]
 
 
-# selftest 세트는 selftest 가 쓰는 예시가 모두 있어야 한다 — app/main.py SELFTEST_NEED 와 같은 목록(바꾸면 같이)
-SELFTEST_NEED = (["room_noise"] + ["normal_%02d" % i for i in range(1, 9)]
-                 + ["fault_tick", "fault_tone", "fault_hiss", "fault_loud", "fault_faint"])
-for rel, first, extra in ((sys.argv[2], getattr(C, "DEFAULT_EXAMPLE", "normal_07"), []),
-                          (sys.argv[3], getattr(C, "SELFTEST_FILE", "normal_07"), SELFTEST_NEED)):
+# selftest 세트는 생성기가 만드는 예시가 모두 있어야 한다(두 장면의 정상 · 불량을 다 쓴다)
+CHANGES = ["tick", "tone", "hiss", "loud", "wobble", "faint"]
+SELFTEST_NEED = (["room_noise", "motorA_ref", "motorA_later"] + ["motorA_" + c for c in CHANGES]
+                 + ["normal_%02d" % i for i in range(1, 9)] + ["fault_" + c for c in CHANGES])
+for rel, first, extra in ((sys.argv[2], getattr(C, "DEFAULT_EXAMPLE", "motorA_later"), []),
+                          (sys.argv[3], getattr(C, "SELFTEST_FILE", "motorA_later"), SELFTEST_NEED)):
     m = repo / rel
     d = json.loads(m.read_text(encoding="utf-8"))
     items = (d.get("items") or d.get("examples") or d.get("files") or []) if isinstance(d, dict) else d
@@ -187,7 +272,7 @@ for rel, first, extra in ((sys.argv[2], getattr(C, "DEFAULT_EXAMPLE", "normal_07
     given = d.get("presets") if isinstance(d, dict) else None
     presets = given if isinstance(given, dict) and given else (getattr(C, "PRESETS", None) or {})
     need = {str(first), "room_noise"} | set(extra)
-    for name in ("s1n", "s1f", "s2"):
+    for name in ("base", "range", "faults", "range_samples"):
         p = presets.get(name)
         if isinstance(p, dict):
             nz = p.get("noise")

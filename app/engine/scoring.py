@@ -1,6 +1,8 @@
-"""Scoring and placement: q / D / s, difference map + box, axis statistics, polar direction, MDS layout.
+"""Scoring and placement helpers: band distance q, part combination, difference view + box, axis statistics,
+polar direction, MDS layout, pairs. Pure functions (numpy only, no state).
 
-판정은 점수 하나(s = D / U)다. 5축 · 차이 지도 · 지도 방향은 설명일 뿐 판정에 들어가지 않는다.
+판정은 통계량 하나(T = rms(G_emb, G_band), embedding 이 없으면 G_band)다. 5축 · 차이 지도 · 지도 방향은 설명일 뿐
+판정에 들어가지 않는다(spec §6 · §17).
 """
 import math
 
@@ -26,93 +28,111 @@ def rnd(x, nd=3):
 
 
 # ════════════════════════════════════════════════════════════════
-# 거리 q
+# band-61 거리 q  (30대역 median · 30대역 IQR · 충격 crest median)
 # ════════════════════════════════════════════════════════════════
-def _block_max(e2: np.ndarray, bs: int, bb: int) -> np.ndarray:
-    """max over sliding (bs segments × bb rows) blocks of the block RMS. e2 [n, S, R] -> [n]."""
-    n, S, R = e2.shape
-    bs = max(1, min(bs, S))
-    bb = max(1, min(bb, R))
-    c = np.zeros((n, S + 1, R + 1))
-    c[:, 1:, 1:] = e2.cumsum(axis=1).cumsum(axis=2)
-    blk = c[:, bs:, bb:] - c[:, :-bs, bb:] - c[:, bs:, :-bb] + c[:, :-bs, :-bb]
-    return np.sqrt(np.maximum(blk, 0.0) / (bs * bb)).reshape(n, -1).max(axis=1)
+def entry_floor(nb: int, a0: float, a0_iqr: float, a0_imp: float) -> np.ndarray:
+    """Scale floors per band-61 entry: band medians · band IQRs · crest."""
+    return np.concatenate([np.full(nb, float(a0)), np.full(nb, float(a0_iqr)), [float(a0_imp)]])
 
 
-def q_many(Lx: np.ndarray, Ls: np.ndarray, a: np.ndarray, lam: float, bs: int, bb: int) -> np.ndarray:
-    """q(x, i) for a stack of tables. Lx [S, 31], Ls [n, S, 31] (same S), a [31] -> [n].
-
-    q = RMS_{t,b}(e) + λ · max_C RMS_C(e),  e = (L_x − L_i) / a_b.
-    블록 C = 연속 bs 구간 × bb 대역(30대역 위에서 겹치게) + 충격 행은 연속 bs 구간 × 1행.
-    한 정상과 통째로 비교한다(대역마다 다른 정상을 고르지 않는다).
-    """
-    Ls = np.asarray(Ls, dtype=np.float64)
-    if Ls.ndim == 2:
-        Ls = Ls[None]
-    e = (np.asarray(Lx, dtype=np.float64)[None] - Ls) / a[None, None, :]
-    e2 = e * e
-    glob = np.sqrt(e2.reshape(e2.shape[0], -1).mean(axis=1))
-    nbands = e2.shape[2] - 1
-    blk = _block_max(e2[:, :, :nbands], bs, bb)
-    imp = _block_max(e2[:, :, nbands:], bs, 1)
-    return glob + lam * np.maximum(blk, imp)
-
-
-def q_pair(La: np.ndarray, Lb: np.ndarray, a: np.ndarray, lam: float, bs: int, bb: int) -> float:
-    S = min(len(La), len(Lb))
-    if S <= 0:
-        return float("nan")
-    return float(q_many(La[:S], Lb[:S][None], a, lam, bs, bb)[0])
-
-
-def scale_vector(Ls_med: np.ndarray, n: int, a0: float, a0_imp: float) -> np.ndarray:
-    """a_b = max(1.4826 · MAD_i(median_t L_i[t,b]), a0_b) · sqrt(1 + 1/n).  Ls_med [n, 31]."""
-    nb = Ls_med.shape[1]
-    floor = np.full(nb, float(a0))
-    floor[-1] = float(a0_imp)
+def scale_w(unit_vecs, floor: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """w_b = 1 / a_b² on valid entries, 0 elsewhere.
+    a_b = max(1.4826 · MAD_b, floor_b) · sqrt(1 + 1/n) over the n unit vectors in force (blocks or motor
+    medians). n = 0 (no units: fixed scale) -> a = floor; n = 1 -> MAD = 0."""
+    floor = np.asarray(floor, dtype=np.float64)
+    n = 0 if unit_vecs is None else int(len(unit_vecs))
     if n >= 2:
-        med = np.median(Ls_med, axis=0)
-        mad = 1.4826 * np.median(np.abs(Ls_med - med[None, :]), axis=0)
+        V = np.asarray(unit_vecs, dtype=np.float64)
+        med = np.median(V, axis=0)
+        mad = 1.4826 * np.median(np.abs(V - med[None, :]), axis=0)
+        a = np.maximum(mad, floor) * math.sqrt(1.0 + 1.0 / n)
+    elif n == 1:
+        a = floor * math.sqrt(2.0)
     else:
-        mad = np.zeros(nb)
-    return np.maximum(mad, floor) * math.sqrt(1.0 + 1.0 / max(n, 1))
+        a = floor.copy()
+    return np.where(np.asarray(valid, dtype=bool), 1.0 / (a * a), 0.0)
 
 
-def fixed_scale(nb: int, a0: float, a0_imp: float) -> np.ndarray:
-    a = np.full(nb, float(a0))
-    a[-1] = float(a0_imp)
-    return a
+def band_q(X, R, w: np.ndarray, nb: int, lam: float, bb: int, chunk: int = 3_000_000) -> np.ndarray:
+    """q(x, r) for every pair. X [m, 2nb+1], R [n, 2nb+1], w = scale_w(...) -> [m, n].
+
+    e_b = (x_b − r_b) / a_b;  q = RMS over the valid entries + λ · max over the blocks of `bb` adjacent
+    bands (band-median part only, blocks that hold only valid bands) of the block RMS.
+    한 기준 단위와 통째로 견준다(대역마다 다른 단위를 고르지 않는다)."""
+    X = np.atleast_2d(np.asarray(X, dtype=np.float64))
+    R = np.atleast_2d(np.asarray(R, dtype=np.float64))
+    m, n = X.shape[0], R.shape[0]
+    out = np.full((m, n), np.nan)
+    nvalid = int(np.count_nonzero(w > 0))
+    if nvalid == 0 or m == 0 or n == 0:
+        return out
+    bb = int(max(1, min(bb, nb)))
+    vb = (w[:nb] > 0).astype(np.int64)
+    cv = np.concatenate([[0], np.cumsum(vb)])
+    blk_ok = (cv[bb:] - cv[:-bb]) == bb                      # blocks made of valid bands only
+    step = max(1, int(chunk) // max(1, n * X.shape[1]))
+    for a in range(0, m, step):
+        d = X[a:a + step, None, :] - R[None, :, :]
+        e2 = d * d * w[None, None, :]
+        q = np.sqrt(e2.sum(axis=-1) / nvalid)
+        if blk_ok.any():
+            c = np.zeros(e2.shape[:2] + (nb + 1,))
+            np.cumsum(e2[:, :, :nb], axis=-1, out=c[:, :, 1:])
+            blk = (c[:, :, bb:] - c[:, :, :-bb])[:, :, blk_ok] / bb
+            q = q + float(lam) * np.sqrt(np.maximum(blk.max(axis=-1), 0.0))
+        out[a:a + step] = q
+    return out
+
+
+def parts_in_use(mode: str, use_emb: bool) -> tuple:
+    """Which part distances enter T (spec §17.5): (emb, band) with the embedding, (band) without."""
+    if not use_emb or mode == "band":
+        return ("band",)
+    if mode == "emb":
+        return ("emb",)
+    return ("emb", "band")
+
+
+def combine(g: dict, mode: str, use_emb: bool):
+    """T from the part ratios g = {"emb": G_emb, "band": G_band} (floats or arrays)."""
+    parts = parts_in_use(mode, use_emb)
+    if len(parts) == 1:
+        return g[parts[0]]
+    if mode == "max_emb_band":
+        return np.maximum(g["emb"], g["band"])
+    return np.sqrt((np.square(g["emb"]) + np.square(g["band"])) / 2.0)
 
 
 # ════════════════════════════════════════════════════════════════
-# 차이 지도 · '기준 정상과 다른 부분'
+# 차이 지도 · '기준과 다른 부분'
 # ════════════════════════════════════════════════════════════════
-def diff_map(Lx: np.ndarray, Lrefs: list, Lnear: np.ndarray, edges: np.ndarray, margin: float,
-             skip_first: bool = False):
-    """Cells (segment t, band b): x > max_i L_i + margin -> +1, x < min_i L_i − margin -> −1.
-    Value = x − L_{i*} (nearest normal). Returns (diff dict, box dict | None). Row 0 = lowest band.
-    skip_first: the take has no captured start, so segment 1 is left unflagged."""
-    S = min([len(Lx), len(Lnear)] + [len(L) for L in Lrefs])
-    nb = len(edges) - 1
-    if S <= 0 or not Lrefs:
-        return None, None
-    X = Lx[:S, :nb]
-    R = np.stack([L[:S, :nb] for L in Lrefs])
-    hi = R.max(axis=0) + margin
-    lo = R.min(axis=0) - margin
-    val = X - Lnear[:S, :nb]
-    flag = np.where(X > hi, 1, np.where(X < lo, -1, 0)).astype(np.int64)
-    if skip_first and S > 1:
-        flag[0, :] = 0
-    diff = {"rows": int(nb), "cols": int(S),
+def diff_view(X, near, hi, lo, vote, idx, edges: np.ndarray, margin: float, hop_s: float, win_s: float):
+    """Rows = bands (row 0 = lowest), columns = the take's windows (idx = their window numbers).
+    X [m, nb] band medians of the take's windows, near [m, nb] band medians of each window's nearest
+    reference window, hi / lo [m, nb] max / min over the reference windows it may be compared with
+    (nan = nothing to compare / band not valid), vote [m] = windows that count (a flagged window is never
+    flagged here). Value = x − nearest; flag +1 above hi + margin, −1 below lo − margin.
+    -> (diff dict, box | None)."""
+    X = np.asarray(X, dtype=np.float64)
+    m, nb = X.shape
+    idx = [int(i) for i in idx]
+    val = X - np.asarray(near, dtype=np.float64)
+    val = np.where(np.isfinite(hi) & np.isfinite(lo), val, np.nan)     # band not valid for this comparison -> null
+    okc = np.isfinite(val) & np.asarray(vote, dtype=bool)[:, None]
+    flag = np.zeros((m, nb), dtype=np.int64)
+    with np.errstate(invalid="ignore"):
+        flag[okc & (X > hi + margin)] = 1
+        flag[okc & (X < lo - margin)] = -1
+    diff = {"rows": int(nb), "cols": int(m), "idx": idx,
             "f_edges": [round(float(f), 1) for f in edges],
-            "val": [[round(float(v), 1) for v in row] for row in val.T],
+            "val": [[rnd(v, 1) for v in row] for row in val.T],
             "flag": [[int(v) for v in row] for row in flag.T]}
-    return diff, _box(val, flag, edges)
+    return diff, _box(np.nan_to_num(val, nan=0.0), flag, idx, edges, hop_s, win_s)
 
 
-def _box(val: np.ndarray, flag: np.ndarray, edges: np.ndarray):
-    """Largest 4-connected group of flagged cells (by Σ|value|), one sign per group."""
+def _box(val: np.ndarray, flag: np.ndarray, idx: list, edges: np.ndarray, hop_s: float, win_s: float):
+    """Largest 4-connected group of flagged cells (by Σ|value|), one sign per group. val/flag [windows, bands].
+    win_lo / win_hi are window numbers (not column positions); t_lo_s – t_hi_s is the audio they cover."""
     best = None
     for sgn in (1, -1):
         lab, n = dsp.components_4(flag == sgn)
@@ -124,24 +144,30 @@ def _box(val: np.ndarray, flag: np.ndarray, edges: np.ndarray):
     if best is None:
         return None
     _, sgn, m = best
-    ts, bs = np.nonzero(m)
+    ws, bs = np.nonzero(m)
+    w_lo, w_hi = idx[int(ws.min())], idx[int(ws.max())]
     return {"f_lo": int(round(float(edges[bs.min()]))), "f_hi": int(round(float(edges[bs.max() + 1]))),
-            "seg_lo": int(ts.min()) + 1, "seg_hi": int(ts.max()) + 1,
+            "win_lo": w_lo, "win_hi": w_hi,
+            "t_lo_s": round(w_lo * float(hop_s), 2), "t_hi_s": round(w_hi * float(hop_s) + float(win_s), 2),
             "mean_db": round(float(val[m].mean()), 1), "sign": int(sgn)}
 
 
 # ════════════════════════════════════════════════════════════════
-# 5축 기준 통계
+# 5축 기준 통계 (설명 층)
 # ════════════════════════════════════════════════════════════════
-def axis_stat(vals, floor: float, side: str, k_margin: float, edges: bool):
-    """Centre = median, spread = max(1.4826·MAD, floor)·sqrt(1+1/n), band = min–max,
-    margin = max(k·spread, floor), dashed edges only when `edges` (verdict state s1n · s2: distinct normal
-    motors ≥ N_FOR_VERDICT and a finite U)."""
+def axis_stat(vals, floor: float, side: str, k_margin: float, edges: bool, min_units: int):
+    """Over the units' values (blocks, or motor medians): centre = median, spread = max(1.4826·MAD, floor)
+    ·sqrt(1+1/n) with n = finite values, band = min–max, margin = max(k·spread, floor).
+    Fewer than `min_units` finite values: centre only (no spread, no band, no z).
+    Dashed edges only when `edges` (verdict states): upper edge always, lower edge when side = both."""
     v = np.array([x for x in vals if x is not None and math.isfinite(x)], dtype=np.float64)
     n = int(v.size)
     if n == 0:
         return None
     c = float(np.median(v))
+    if n < int(min_units):
+        return {"center": c, "spread": None, "band": None, "margin": None, "edge": [None, None],
+                "n": n, "side": side}
     spread = max(1.4826 * float(np.median(np.abs(v - c))), float(floor)) * math.sqrt(1.0 + 1.0 / n)
     margin = max(float(k_margin) * spread, float(floor))
     lo, hi = float(v.min()), float(v.max())
@@ -152,7 +178,7 @@ def axis_stat(vals, floor: float, side: str, k_margin: float, edges: bool):
 
 
 def axis_z(v, stat):
-    if v is None or stat is None or not math.isfinite(v):
+    if v is None or stat is None or stat.get("spread") is None or not math.isfinite(v):
         return None
     return (float(v) - stat["center"]) / stat["spread"]
 
@@ -168,8 +194,15 @@ def axis_out(v, stat) -> bool:
     return False
 
 
-def axis_object(key, value, aux, stat, ref_vals, trace, side, allow_out=True):
-    """One entry of result["axes"] (ARCH §5), all Python types, None for missing."""
+def margin_z(stat):
+    """Margin in z units (how far above the centre an axis must sit to count as raised), or None."""
+    if not stat or stat.get("spread") is None or stat.get("margin") is None:
+        return None
+    return stat["margin"] / stat["spread"]
+
+
+def axis_object(key, value, aux, stat, ref_vals, dist, side, allow_out=True):
+    """One entry of result["axes"]: all Python types, None for missing."""
     nd = ROUND[key]
     valid = value is not None and math.isfinite(value)
     z = axis_z(value, stat) if valid else None
@@ -189,7 +222,20 @@ def axis_object(key, value, aux, stat, ref_vals, trace, side, allow_out=True):
             "side": side,
             "out": bool(allow_out and valid and axis_out(value, stat)),
             "ref": [rnd(x, nd) for x in ref_vals],
-            "trace": [rnd(x, nd) for x in trace]}
+            "dist": [rnd(x, nd) for x in dist]}
+
+
+def top_axis(z, sides, axes):
+    """The most deviating axis on its counted side (wobble · tone · perc upward only, loud · sharp both ways).
+    -> (key | None, scaled deviation | None)."""
+    best_k, best_v = None, None
+    for k, zi in zip(axes, z):
+        if zi is None or not math.isfinite(zi):
+            continue
+        dev = abs(zi) if sides.get(k) == "both" else zi
+        if best_v is None or dev > best_v:
+            best_k, best_v = k, dev
+    return best_k, best_v
 
 
 # ════════════════════════════════════════════════════════════════
@@ -205,15 +251,15 @@ def neighbours(axes, axis_deg: dict) -> dict:
     return out
 
 
-def raised_axes(z, margin_z):
+def raised_axes(z, mz):
     return [i for i in range(len(z))
-            if z[i] is not None and margin_z[i] is not None and z[i] > margin_z[i]]
+            if z[i] is not None and mz[i] is not None and z[i] > mz[i]]
 
 
-def polar_dir(z, margin_z, axes, axis_deg: dict, nbr: dict, tilt_max: float):
+def polar_dir(z, mz, axes, axis_deg: dict, nbr: dict, tilt_max: float):
     """Direction of a point outside the strict ring: spoke of the largest raised axis (z above its margin),
     tilted at most tilt_max toward the larger raised neighbour. (deg, True) or (None, False)."""
-    up = raised_axes(z, margin_z)
+    up = raised_axes(z, mz)
     if not up:
         return None, False
     k = max(up, key=lambda i: z[i])
@@ -262,8 +308,8 @@ def mds_layout(D: np.ndarray, ids: list, labels: list, prev: dict):
         X[order[0]] = (-1.0, 0.0)
         X[order[1]] = (1.0, 0.0)
     else:
-        # 잴 수 없는 쌍(NaN — 공통 구간 부족 등)은 MDS 에만 '유한한 거리의 중앙값'으로 채운다.
-        # 0 으로 채우면 두 점이 겹쳐 '같은 소리' 처럼 보인다.
+        # 잴 수 없는 쌍(NaN)은 MDS 에만 '유한한 거리의 중앙값'으로 채운다. 0 으로 채우면 두 점이 겹쳐
+        # '같은 소리' 처럼 보인다.
         D = np.asarray(D, dtype=np.float64)
         if not np.isfinite(D).all():
             fin = D[np.isfinite(D) & (D > 0)]
@@ -287,8 +333,7 @@ def mds_layout(D: np.ndarray, ids: list, labels: list, prev: dict):
 
 def extreme_pairs(D: np.ndarray, ids: list, skip=None):
     """Most similar and most different pair, read on the distance matrix before projection.
-    skip[i][j] = True → that pair is never chosen (same motor — e.g. the same example file inspected
-    again; nearest() excludes it too, so the map text and the comparison tabs name the same partner)."""
+    skip[i][j] = True → that pair is never chosen (same motor, or a take and the reference copy of it)."""
     n = len(ids)
     if n < 2:
         return None

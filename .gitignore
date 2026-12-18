@@ -7,6 +7,9 @@
 __pycache__/
 *.pyc
 
+# 10초 단위 계산 cache — 엔진이 만든다(지워도 다시 계산한다)
+.cache/
+
 # 합성 예시 — setup 이 tools/make_examples.py 로 만든다. git 에는 오디오를 두지 않는다.
 web/assets/examples/
 .selftest_examples/
@@ -33,5 +36,5 @@ sim/
 .env
 .env.*
 
-# 화면 개발용 fixture — python tests/web_fixtures/make_fixtures.py 로 다시 만든다(약 7 s, 2.5 MB)
+# 화면 개발용 fixture — python tests/web_fixtures/make_fixtures.py 로 다시 만든다(약 1분, 25 MB)
 tests/web_fixtures/*.json

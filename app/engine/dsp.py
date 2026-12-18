@@ -2,8 +2,7 @@
 
 판정 · 설명 계산에 쓰는 순수 함수만 둔다. 숫자 기본값은 전부 호출하는 쪽(config)이 넘긴다.
 - 레벨 단위: dBFS, **full-scale sine = 0 dB** (AES17 관례). 대역 power 를 합하면 sine 진폭²이 된다.
-- STFT 는 녹음 첫 sample 부터 frame 을 자른다(t0 와 무관) — 그래야 frame 표를 녹음마다 한 번만 만들고
-  t0 · 미세 정렬이 바뀌어도 구간 합만 다시 하면 된다.
+- STFT 는 넘겨받은 조각(10초 단위 · 실시간 1초)의 첫 sample 부터 frame 을 자른다 — 단위는 자기 sample 만의 함수다.
 """
 import re
 
@@ -36,7 +35,7 @@ def level_db(x: np.ndarray) -> float:
 
 
 def frame_levels_db(x: np.ndarray, frame: int) -> np.ndarray:
-    """Non-overlapping frame levels in dBFS (the motor-start trigger grid)."""
+    """Non-overlapping frame levels in dBFS (10 ms grid of the level checks)."""
     frame = max(1, int(frame))
     nf = len(x) // frame
     if nf == 0:
@@ -54,7 +53,7 @@ _A_SOS = {}
 
 def a_weight_sos(sr: int):
     """IEC 61672 A-weighting as an SOS filter (analogue prototype -> bilinear), 0 dB at 1 kHz.
-    The capture trigger (app/trigger.py) builds the same filter — t0 and the trigger see one level."""
+    The backend's level meter builds the same filter — the readout and the engine's level checks agree."""
     sr = int(sr)
     if sr not in _A_SOS:
         f1, f2, f3, f4 = 20.598997, 107.65265, 737.86223, 12194.217
@@ -189,7 +188,7 @@ def bandpass_zero_phase(x: np.ndarray, lo: float, hi: float, sr: int, order: int
 
 def band_gain(x: np.ndarray, sr: int, gain_db: float, band, i_start: int, xfade_n: int,
               taper_hz: float) -> np.ndarray:
-    """FFT band gain from sample i_start on, raised-cosine crossfade of xfade_n samples.
+    """FFT band gain from sample i_start on (v2: 0 = the whole take), raised-cosine crossfade of xfade_n samples.
 
     대역 성분(FFT mask, 가장자리는 대역 **안쪽**으로 taper)을 뽑아 (g-1)배를 시간 ramp 로 더한다.
     i_start 앞 sample 은 그대로(bit-exact) 둔다.

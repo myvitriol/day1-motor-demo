@@ -1,12 +1,12 @@
-"""Per-recording features: frame tables (computed once per recording), t0, segment tables, five axes, checks.
+"""Per-segment features of a stretch of audio: frame tables, one-second segment tables, five axes.
 
-흐름:  audio ─► FrameTables (녹음 첫 sample 기준 frame 표, 방 소음 · t0 와 무관 → 녹음 id 로 cache)
-             ─► find_t0 (방 소음 level 기준)  ─► SegTable (t0 + 미세 정렬 이동 뒤 1초 구간 합)
-             ─► L 표 (S × 31: 30대역 + 충격 행) · 5축 구간 값 · 요약값
-frame 표를 t0 와 떼어 둔 이유: 미세 정렬이 기준 정상에 따라 바뀌어도 STFT 를 다시 돌리지 않는다.
+흐름:  audio ─► FrameTables (첫 sample 기준 frame 표, 방 소음과 무관)
+             ─► SegTable (origin 부터 1초 구간마다의 합)
+             ─► L 표 (S × 31: 30대역 + 충격 행) · 5축 구간 값
+v2(정속 모터): 모터 시작을 찾지 않고 정렬도 하지 않는다. 10초 단위 하나 = frame_tables(그 10초) →
+seg_table(origin 0, 10 구간). 실시간 1초 막대(live)는 같은 함수를 1초에 쓴다(구간 하나).
 """
 import math
-import warnings
 
 import numpy as np
 from scipy import ndimage, signal
@@ -37,13 +37,6 @@ class Tables:
         aw[0] = 0.0
         self.aw4 = aw.astype(np.float32)
         self.aw4_hi = np.where(self.f4 >= C.SHARP_SPLIT_HZ, aw, 0.0).astype(np.float32)
-        Mc = np.zeros((len(self.f4), len(C.ALIGN_BANDS)), np.float32)    # 정렬용 굵은 4대역
-        for j, (lo, hi) in enumerate(C.ALIGN_BANDS):
-            m = (self.f4 >= lo) & (self.f4 < hi)
-            if not m.any():
-                m[int(np.argmin(np.abs(self.f4 - math.sqrt(lo * hi))))] = True
-            Mc[m, j] = 1.0
-        self.Mc = Mc
         # 충격 행 (1–12 kHz, 2.5 ms frame)
         self.sos_imp = dsp.bandpass_sos(C.IMPACT_FMIN, C.IMPACT_FMAX, sr, 4)
         self.imp_frame = max(8, int(round(C.IMPACT_FRAME_S * sr)))
@@ -79,8 +72,8 @@ class Tables:
         f5 = np.fft.rfftfreq(self.n5, 1.0 / sr)
         sel = np.nonzero((f5 >= C.PERC_FMIN) & (f5 <= C.ENG_FMAX))[0]
         self.k5_lo, self.k5_hi = int(sel[0]), int(sel[-1]) + 1
-        # t0 frame
-        self.fl_n = max(1, int(round(C.T0_FRAME_S * sr)))
+        # level frame (10 ms)
+        self.fl_n = max(1, int(round(C.LEVEL_FRAME_S * sr)))
 
     def _interp_idx(self, pos):
         """Linear-interpolation indices for fractional bin positions (exact harmonic places)."""
@@ -97,20 +90,32 @@ class Tables:
 # frame 표 (녹음당 한 번)
 # ════════════════════════════════════════════════════════════════
 class FrameTables:
-    """Noise-independent per-frame features of one recording (cached by recording id)."""
+    """Noise-independent per-frame features of one stretch of audio (a 10 s window, or the live second)."""
     __slots__ = ("n", "dur_s", "peak", "clip_runs", "fl_db",
-                 "c4", "pb", "pa", "pah", "pc4",
+                 "c4", "pb", "pa", "pah",
                  "ci", "pimp",
-                 "c8", "hs", "f0", "tk", "tp",
+                 "c8", "p8", "hs", "f0", "tk", "tp",
                  "c5", "eh", "ep", "key")
 
     def as_dict(self):
         return {k: getattr(self, k) for k in self.__slots__}
 
 
-def clip_runs(x: np.ndarray, level: float, run: int) -> int:
-    """Number of places where |x| >= level for at least `run` consecutive samples."""
-    m = np.abs(x) >= level
+def clip_mask(x: np.ndarray, C) -> np.ndarray:
+    """True where a sample of x is clipped: |x| >= C.CHECK_CLIP_LEVEL, or, when every sample of x lies on an 8-bit scale,
+    at an end of that scale - each side by its own end: 8 bits hold -1 … 127/128, so a recording that clips on the positive
+    side stays one step below 1, and one that reaches -127/128 has not clipped."""
+    x = np.asarray(x, dtype=np.float32)
+    if x.size:
+        y = x * np.float32(128.0)
+        if np.array_equal(y, np.rint(y)):
+            return (y >= np.float32(127.0)) | (y <= np.float32(-128.0))
+    return np.abs(x) >= np.float32(C.CHECK_CLIP_LEVEL)
+
+
+def clip_runs(m: np.ndarray, run: int) -> int:
+    """Number of places where the clip mask m (clip_mask) holds for at least `run` consecutive samples."""
+    m = np.asarray(m, dtype=bool)
     if not m.any():
         return 0
     d = np.diff(np.concatenate(([0], m.view(np.int8), [0])))
@@ -203,22 +208,21 @@ def _tone_candidates(P: np.ndarray, T: Tables, C):
 
 
 def frame_tables(x: np.ndarray, T: Tables, C, use_hpss: bool = True) -> FrameTables:
-    """All per-frame features of one recording. x = float32 mono at C.SR."""
+    """All per-frame features of one stretch of audio. x = float32 mono at C.SR."""
     ft = FrameTables()
     sr = T.sr
     ft.n = int(len(x))
     ft.dur_s = ft.n / sr
     ft.peak = float(np.max(np.abs(x))) if len(x) else 0.0
-    ft.clip_runs = clip_runs(x, C.CHECK_CLIP_LEVEL, C.CHECK_CLIP_RUN)
-    ft.fl_db = t0_levels(x, T, C)
-    # 1) 판정 표 STFT 4096/1024 — 대역 power · A-weighted · 정렬용 4대역
+    ft.clip_runs = clip_runs(clip_mask(x, C), C.CHECK_CLIP_RUN)
+    ft.fl_db = level_frames(x, T, C)
+    # 1) 판정 표 STFT 4096/1024 — 대역 power · A-weighted
     X4 = dsp.stft(x, T.n4, T.h4, T.w4)
     P4 = (X4.real ** 2 + X4.imag ** 2) * np.float32(T.ps4)
     ft.c4 = dsp.frame_centres(P4.shape[0], T.n4, T.h4, sr)
     ft.pb = P4 @ T.M4
     ft.pa = P4 @ T.aw4
     ft.pah = P4 @ T.aw4_hi
-    ft.pc4 = P4 @ T.Mc
     # 2) 충격 행: 1–12 kHz power 의 2.5 ms frame
     y = signal.sosfilt(T.sos_imp, x.astype(np.float64)) if len(x) > 32 else np.zeros(len(x))
     nf = len(y) // T.imp_frame
@@ -233,6 +237,7 @@ def frame_tables(x: np.ndarray, T: Tables, C, use_hpss: bool = True) -> FrameTab
     X8 = dsp.stft(x, T.n8, T.h8, T.w8)
     P8 = (X8.real ** 2 + X8.imag ** 2) * np.float32(T.ps8)
     ft.c8 = dsp.frame_centres(P8.shape[0], T.n8, T.h8, sr)
+    ft.p8 = P8                                        # power spectra of the f0 frames (used once, then dropped with ft)
     M8 = np.sqrt(P8[:, :T.k8max])
     ft.hs, ft.f0 = _f0_track(M8, T, C, use_hpss)
     ft.tk, ft.tp = _tone_candidates(P8, T, C)
@@ -255,144 +260,75 @@ def frame_tables(x: np.ndarray, T: Tables, C, use_hpss: bool = True) -> FrameTab
 
 
 # ════════════════════════════════════════════════════════════════
-# t0 · 녹음 체크
+# level frame
 # ════════════════════════════════════════════════════════════════
-def t0_levels(x: np.ndarray, T: Tables, C) -> np.ndarray:
-    """10 ms frame levels for t0, the quiet check and 'level over room noise' — A-weighted by default.
+def level_frames(x: np.ndarray, T: Tables, C) -> np.ndarray:
+    """10 ms frame levels (dBFS) for the quiet check, the level steadiness check and 'level over room
+    noise' — A-weighted by default.
 
     방 소음은 저역 웅 소리 · 우르릉이 broadband level 을 차지해서, A-weighted 로 방보다 20 dB 큰 모터도
-    broadband 로는 +6–9 dB 뿐이다(합성 예시 실측: broadband 로는 t0 를 자주 놓치고 'head' 로 떨어졌다).
-    capture trigger 와 같은 가중을 쓴다(config T0_WEIGHTING = TRIG_WEIGHTING)."""
-    if str(getattr(C, "T0_WEIGHTING", "A")).upper() == "A" and len(x) > 32:
+    broadband 로는 +6–9 dB 뿐이다(v1 합성 예시 실측). 그래서 level 은 A 가중으로 잰다(config LEVEL_WEIGHTING)."""
+    if str(getattr(C, "LEVEL_WEIGHTING", "A")).upper() == "A" and len(x) > 32:
         y = signal.sosfilt(dsp.a_weight_sos(T.sr), x.astype(np.float64))
         return dsp.frame_levels_db(y, T.fl_n)
     return dsp.frame_levels_db(x, T.fl_n)
 
 
-def find_t0(fl_db: np.ndarray, frame_s: float, pre_s: float, noise_db, C):
-    """Motor start inside a recording -> (t0_s, mode, ref_db).
-
-    pre-roll 안에서 방 소음 +T0_QUIET_DB 미만이 T0_QUIET_S 이상 이어진 뒤, 처음으로 +T0_ON_DB 를
-    T0_ON_S 이상 넘는 frame. 조용한 머리가 없으면 t0 = 0, mode = "head".
-    방 소음을 아직 안 쟀으면 pre-roll 의 낮은 백분위 level 을 기준으로 쓴다(ref_db 로 돌려준다).
-    capture trigger(app/trigger.py)와 같은 숫자를 쓴다 — 두 구현이 어긋나면 모든 구간이 밀린다.
-    """
-    nf = len(fl_db)
-    nq = max(1, int(math.ceil(C.T0_QUIET_S / frame_s)))
-    non = max(1, int(math.ceil(C.T0_ON_S / frame_s)))
-    npre = int(max(0.0, pre_s) / frame_s)
-    ref = noise_db
-    measured = ref is not None
-    if ref is None:
-        if npre >= nq:
-            ref = float(np.percentile(fl_db[:npre], C.T0_NOISE_PCT))
-        else:
-            return 0.0, "head", None
-    ref = float(ref)
-    limit = min(nf, int((max(0.0, pre_s) + C.T0_SEARCH_EXTRA_S) / frame_s) + non)
-    quiet = fl_db[:limit] < ref + C.T0_QUIET_DB
-    over = fl_db[:limit] > ref + C.T0_ON_DB
-    run = 0
-    armed = False
-    orun = 0
-    for i in range(limit):
-        if not armed:
-            run = run + 1 if quiet[i] else 0
-            if run >= nq:
-                armed = True
-            continue
-        if over[i]:
-            orun += 1
-            if orun >= non:
-                return (i - non + 1) * frame_s, "quiet", ref
-        else:
-            orun = 0
-    # 방 소음을 안 잰 채로 조용한 머리도 못 찾았으면 pre-roll 추정은 모터 소리일 수 있다 → 기준 없음
-    return 0.0, "head", (ref if measured else None)
-
-
-def check_flags(ft: FrameTables, t0_s: float, mode: str, ref_db, nseg: int, frame_s: float, C) -> list:
-    """Recording checks (ENGINE §8): silent · clip · short · quiet. A failed check never stops the computation."""
-    if ft.peak < C.CHECK_SILENT:
-        return ["silent"]
-    flags = []
-    if ft.clip_runs >= C.CHECK_CLIP_COUNT:
-        flags.append("clip")
-    if nseg < C.ENG_MIN_SEGS:
-        flags.append("short")
-    if ref_db is not None:
-        i0 = int(t0_s / frame_s)
-        motor = ft.fl_db[i0:] if i0 < len(ft.fl_db) else ft.fl_db[-1:]
-        if float(np.median(motor)) - float(ref_db) < C.CHECK_QUIET_DB:
-            flags.append("quiet")
-    return flags
-
-
 # ════════════════════════════════════════════════════════════════
-# 구간 표 (t0 + 이동 뒤 1초씩)
+# 구간 표 (origin 부터 1초씩)
 # ════════════════════════════════════════════════════════════════
 def n_segments(ft: FrameTables, origin_s: float, seg_s: float) -> int:
     """Whole segments after the origin; an origin before the first sample does not add a segment."""
     return max(0, int(math.floor((ft.dur_s - max(origin_s, 0.0)) / seg_s + 1e-9)))
 
 
-def _seg_ids(centres: np.ndarray, origin: float, nseg: int, seg_s: float, start: float = None) -> np.ndarray:
-    """Segment id per frame (-1 = outside). Segment 1 runs from `start` (t0) to origin + seg_s: the start
-    sound always stays in segment 1, the fine-alignment shift moves only the later boundaries."""
+def _seg_ids(centres: np.ndarray, origin: float, nseg: int, seg_s: float) -> np.ndarray:
+    """Segment id per frame by its centre time (-1 = outside)."""
     k = np.floor((centres - origin) / seg_s).astype(np.int64)
-    if start is not None:
-        k[(centres >= start) & (centres < origin + seg_s)] = 0
-        k[centres < start] = -1
     k[(k < 0) | (k >= nseg)] = -1
     return k
 
 
 class SegTable:
-    """Per-segment sums of one recording at one origin (t0 + shift)."""
+    """Per-segment sums of one stretch of audio from one origin."""
     __slots__ = ("origin", "nseg", "pb", "imp", "pa", "pah", "eh", "ep", "wob", "wob_ok",
                  "tone", "tone_hz", "ep_frames", "ep_seg")
 
 
+def fold_octave(ratio):
+    """ratio -> ratio / 2^round(log2(ratio)): a tracker that locked onto the neighbouring octave for some
+    frames is not a speed change. Works on arrays; non-positive / non-finite values come back as nan."""
+    r = np.asarray(ratio, dtype=np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        k = np.round(np.log2(r))
+        out = r / np.power(2.0, k)
+    return np.where(np.isfinite(out) & (r > 0), out, np.nan)
+
+
 def _wobble_segment(f0: np.ndarray, contrast: np.ndarray, C):
-    """One segment -> (wobble %, ok). Step transitions (f0 moving > F0_STEP_JUMP inside a short window)
-    are cut out, every stable run is detrended on its own (sweep · acceleration removed)."""
+    """One segment -> (wobble %, ok): robust spread of f0 around its own straight line, in percent.
+
+    v2(정속): 속도 계단을 잘라 내지 않는다(계단이 없다 — v1 의 자르기는 큰 흔들림 자체를 '계단'으로 보고
+    버렸다). 대신 frame 마다의 f0 를 구간 중앙값의 octave 로 접는다 — 추적기가 몇 frame 동안 옆 octave 를
+    잡은 것은 흔들림이 아니다. 느린 변화(구간 안의 직선)는 빼고 남은 것의 robust std 를 낸다."""
     if contrast.size == 0 or float(np.median(contrast)) < C.F0_MIN_CONTRAST:
         return float("nan"), False
     n = len(f0)
     good = np.isfinite(f0) & (f0 > 0)
-    if good.sum() < max(4, int(C.F0_MIN_STABLE_FRAC * n)):
+    need = max(4, int(C.F0_MIN_STABLE_FRAC * n))
+    if good.sum() < need:
         return float("nan"), False
-    wj = int(C.F0_JUMP_WIN) | 1
-    trans = ~good
-    if n >= wj:
-        rr = np.where(good, f0, np.nan)
-        win = np.lib.stride_tricks.sliding_window_view(rr, wj)
-        with warnings.catch_warnings(), np.errstate(all="ignore"):
-            warnings.simplefilter("ignore", RuntimeWarning)       # all-NaN windows are expected
-            mx = np.nanmax(win, axis=1)
-            mn = np.nanmin(win, axis=1)
-            md = np.nanmedian(win, axis=1)
-            rel = (mx - mn) / md
-        jump = np.nonzero(np.nan_to_num(rel, nan=0.0) > C.F0_STEP_JUMP)[0]
-        for s in jump:
-            trans[s:s + wj] = True
-    stable = good & ~trans
-    if stable.sum() < max(4, int(C.F0_MIN_STABLE_FRAC * n)):
+    med = float(np.median(f0[good]))
+    if not med > 0:
         return float("nan"), False
-    res = []
-    d = np.diff(np.concatenate(([0], stable.view(np.int8), [0])))
-    for a, b in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]):
-        if b - a < int(C.F0_MIN_RUN):
-            continue
-        y = f0[a:b]
-        t = np.arange(b - a, dtype=np.float64)
-        p = np.polyfit(t, y, 1)
-        res.append((y - np.polyval(p, t)) / max(float(np.median(y)), 1e-9))
-    if not res:
+    y = fold_octave(f0[good] / med)
+    t = np.nonzero(good)[0].astype(np.float64)
+    ok = np.isfinite(y)
+    if ok.sum() < need:
         return float("nan"), False
-    r = np.concatenate(res)
-    if r.size < max(4, int(C.F0_MIN_STABLE_FRAC * n)):
-        return float("nan"), False
+    y, t = y[ok], t[ok]
+    p = np.polyfit(t - t.mean(), y, 1)
+    r = y - np.polyval(p, t - t.mean())
     return dsp.robust_std(r) * 100.0, True
 
 
@@ -432,14 +368,10 @@ def _tone_segment(tk: np.ndarray, tp: np.ndarray, df: float, C):
     return best, best_hz
 
 
-def seg_table(ft: FrameTables, origin_s: float, T: Tables, C, nseg: int = None, start_s: float = None) -> SegTable:
-    """Per-segment sums at `origin_s` (t0 + alignment shift); segment 1 starts at `start_s` (t0) when given."""
+def seg_table(ft: FrameTables, origin_s: float, T: Tables, C, nseg: int = None) -> SegTable:
+    """Per-segment sums: `nseg` one-second segments from `origin_s` (a 10 s window: origin 0, nseg 10)."""
     seg_s = float(C.ENG_SEG_S)
-    origin_s = float(origin_s)
-    if start_s is not None:
-        start_s = float(np.clip(start_s, 0.0, origin_s + seg_s * 0.9))
-    else:
-        origin_s = max(0.0, origin_s)
+    origin_s = max(0.0, float(origin_s))
     if nseg is None:
         nseg = n_segments(ft, origin_s, seg_s)
     st = SegTable()
@@ -447,7 +379,7 @@ def seg_table(ft: FrameTables, origin_s: float, T: Tables, C, nseg: int = None, 
     st.nseg = nseg
     S = max(nseg, 0)
     # 판정 표 4096 frame
-    k4 = _seg_ids(ft.c4, origin_s, S, seg_s, start_s)
+    k4 = _seg_ids(ft.c4, origin_s, S, seg_s)
     m4 = k4 >= 0
     cnt4 = np.maximum(np.bincount(k4[m4], minlength=S)[:S], 1).astype(np.float64)
     st.pb = np.zeros((S, ft.pb.shape[1]))
@@ -457,7 +389,7 @@ def seg_table(ft: FrameTables, origin_s: float, T: Tables, C, nseg: int = None, 
     st.pa = np.bincount(k4[m4], weights=ft.pa[m4], minlength=S)[:S] / cnt4
     st.pah = np.bincount(k4[m4], weights=ft.pah[m4], minlength=S)[:S] / cnt4
     # 충격 행: 구간마다 crest = 10·log10(p99 / median)
-    ki = _seg_ids(ft.ci, origin_s, S, seg_s, start_s)
+    ki = _seg_ids(ft.ci, origin_s, S, seg_s)
     st.imp = np.zeros(S)
     for s in range(S):
         v = ft.pimp[ki == s]
@@ -466,14 +398,14 @@ def seg_table(ft: FrameTables, origin_s: float, T: Tables, C, nseg: int = None, 
             st.imp[s] = 10 * math.log10(max(float(np.percentile(v, C.IMPACT_PCT)), 1e-30) / max(med, 1e-30)) \
                 if med > 1e-30 else 0.0
     # 탁탁
-    k5 = _seg_ids(ft.c5, origin_s, S, seg_s, start_s)
+    k5 = _seg_ids(ft.c5, origin_s, S, seg_s)
     m5 = k5 >= 0
     st.eh = np.bincount(k5[m5], weights=ft.eh[m5], minlength=S)[:S]
     st.ep = np.bincount(k5[m5], weights=ft.ep[m5], minlength=S)[:S]
     st.ep_frames = ft.ep
     st.ep_seg = k5
     # 회전 흔들림 · 튀는 음 (8192 frame)
-    k8 = _seg_ids(ft.c8, origin_s, S, seg_s, start_s)
+    k8 = _seg_ids(ft.c8, origin_s, S, seg_s)
     st.wob = np.full(S, np.nan)
     st.wob_ok = np.zeros(S, bool)
     st.tone = np.zeros(S)
@@ -518,32 +450,9 @@ def axis_segments(st: SegTable, pa_noise: float, C) -> dict:
     }
 
 
-def summarise(seg_vals: dict, S: int) -> dict:
-    """Recording summary = median over the first S (common) segments; 탁탁 drops segment 1 (start)."""
-    out = {}
-    for k in AXES:
-        v = np.asarray(seg_vals[k][:S], dtype=np.float64)
-        if k == "perc" and v.size > 1:
-            v = v[1:]
-        v = v[np.isfinite(v)]
-        out[k] = float(np.median(v)) if v.size else None
-    return out
-
-
-def tone_hz(st: SegTable, seg_vals: dict, S: int):
-    """Frequency of the most prominent persistent tone over the common segments."""
-    v = np.asarray(seg_vals["tone"][:S], dtype=np.float64)
-    hz = st.tone_hz[:S]
-    good = np.isfinite(hz)
-    if not good.any():
-        return None
-    i = int(np.argmax(np.where(good, v, -np.inf)))
-    return float(hz[i])
-
-
 def rep_hz(st: SegTable, S: int, T: Tables, C):
-    """Most distinct repetition of the percussive envelope (Hz) over segments 2..S, or None."""
-    m = (st.ep_seg >= 1) & (st.ep_seg < S)
+    """Most distinct repetition of the percussive envelope (Hz) over the S segments, or None."""
+    m = (st.ep_seg >= 0) & (st.ep_seg < S)
     e = st.ep_frames[m]
     if e.size < 64:
         return None
@@ -564,24 +473,3 @@ def rep_hz(st: SegTable, S: int, T: Tables, C):
     else:
         d = 0.0
     return float((k + d) * (fr[1] - fr[0]))
-
-
-# ════════════════════════════════════════════════════════════════
-# 정렬 envelope
-# ════════════════════════════════════════════════════════════════
-def envelope50(ft: FrameTables, pn_coarse: np.ndarray, C) -> np.ndarray:
-    """Absolute-time 4-band level envelope on the ALIGN_ENV_S grid -> [M, 4] dB."""
-    step = float(C.ALIGN_ENV_S)
-    M = max(1, int(math.floor(ft.dur_s / step)))
-    k = np.floor(ft.c4 / step).astype(np.int64)
-    m = (k >= 0) & (k < M)
-    cnt = np.bincount(k[m], minlength=M)[:M].astype(np.float64)
-    out = np.zeros((M, ft.pc4.shape[1]))
-    np.add.at(out, k[m], ft.pc4[m])
-    have = cnt > 0
-    out[have] /= cnt[have, None]
-    if (~have).any() and have.any():                          # 빈 칸은 이웃 값으로
-        idx = np.arange(M)
-        for j in range(out.shape[1]):
-            out[~have, j] = np.interp(idx[~have], idx[have], out[have, j])
-    return dsp.db(out + pn_coarse[None, :])

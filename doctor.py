@@ -45,20 +45,23 @@ def section(name, fn, *args):
     try:
         return fn(*args)
     except Exception as e:
-        report(FAIL, f"{name} check crashed ({type(e).__name__}: {e})", blocking=True)
+        # OS 오류 문자열에는 파일 경로가 들어 있다(외부 녹음 폴더일 수 있다) — 종류와 까닭만
+        why = (e.strerror or "") if isinstance(e, OSError) else str(e)
+        report(FAIL, f"{name} check crashed ({type(e).__name__}{': ' + why if why else ''})", blocking=True)
         return None
 
 
 def main():
     ap = argparse.ArgumentParser("doctor", description="Diagnose the demo laptop: python, packages, "
-                                 "audio input, built-in examples, outside recordings folder, port, engine.")
+                                 "audio input, built-in examples, outside recordings folder, port, engine, embedding.")
     ap.add_argument("--library", default=None,
                     help="outside recordings folder to check (default: $MOTOR_LIBRARY; must be outside the repo)")
     ap.add_argument("--port", type=int, default=None, help="port to check (default: config PORT)")
     ap.add_argument("--skip-audio", action="store_true", help="skip the audio device checks")
     ap.add_argument("--skip-engine", action="store_true", help="skip the engine smoke test")
     ap.add_argument("--list-bad", action="store_true",
-                    help="also print the names of problem files in the recordings folder (off by default)")
+                    help="also print where the recordings folder is and the names of problem files in it "
+                         "(off by default - they can name a customer)")
     a = ap.parse_args()
     try:                      # 이상한 locale 의 터미널에서도 장치 이름 하나 때문에 죽지 않게
         sys.stdout.reconfigure(errors="replace")
@@ -109,7 +112,7 @@ def main():
 
     # 3. 합성 예시 — 데모 세트는 막는 조건(셋업 예시 시나리오 · 리허설 · selftest 가 전부 이걸 쓴다),
     #    selftest 세트는 경고만(데모 자체에는 필요 없다).
-    #    selftest 세트의 seed 는 setup.sh 한 곳에만 둔다 — 여기서는 setup 을 다시 돌리라고만 안내한다.
+    #    seed 는 app/config.py 한 곳에만 둔다 — 여기서는 setup 을 다시 돌리라고만 안내한다.
     demo_set = section("examples", check_examples, C, C.EXAMPLES_DIR, "built-in examples", True,
                        ".venv/bin/python tools/make_examples.py")
     section("selftest examples", check_examples, C, C.SELFTEST_DIR, "selftest examples", False,
@@ -125,7 +128,7 @@ def main():
     # 6. port
     section("port", check_port, C, a.port if a.port is not None else C.PORT)
 
-    # 7. engine smoke — 엔진의 수치 판정은 selftest(setup 6단계)가 한다. 여기서는 import · 생성 ·
+    # 7. engine smoke — 엔진의 수치 판정은 selftest(setup 7단계)가 한다. 여기서는 import · 생성 · embedding 이 켜졌는가 ·
     #    계약 모양 · 걸리는 시간만 본다(click doctor 의 engine bench 자리).
     if not a.skip_engine:
         section("engine", check_engine, C, demo_set)
@@ -211,7 +214,7 @@ def _role_kind(role):
         return "noise"
     if r.startswith("normal"):
         return "normal"
-    if r.startswith("fault") or r == "stored":
+    if r.startswith("fault"):
         return "fault"
     return "other"
 
@@ -370,9 +373,9 @@ def check_examples(C, folder, what, blocking, regen):
         if data.shape[1] != 1:
             bad.append(f"{name}: {data.shape[1]} channels (need mono)")
             continue
-        # 길이: 모터 녹음은 엔진이 받는 최소 길이 이상, 방 소음은 창 하나 이상.
+        # 길이: 모터 녹음은 엔진이 받는 최소 길이(10초 단위 하나) 이상, 방 소음은 소음 검사 최소 길이 이상.
         # manifest 가 길이를 적어 두었으면 그것과도 맞춘다(slicer hop 만큼 허용).
-        lo = C.WIN_S if _is_noise(it) else C.REC_MIN_S
+        lo = float(getattr(C, "NOISE_MIN_S", 3.0)) if _is_noise(it) else float(getattr(C, "TAKE_MIN_S", C.ANA_WIN_S))
         if dur < lo:
             bad.append(f"{name}: {dur:.2f}s (need >= {lo:g}s)")
             continue
@@ -385,7 +388,7 @@ def check_examples(C, folder, what, blocking, regen):
             bad.append(f"{name}: clipped (peak {peak:.3f}) - the engine would hold its verdict")
             continue
         good.append((it, p))
-    # 예시 시나리오(정상만 · 불량만 · 정상 + 불량)가 가리키는 예시가 전부 앱에서 풀리고 쓸 수 있는
+    # 예시 시나리오(한 대 기준 · 여러 대 기준 · 불량만 · 여러 대 + 불량)가 가리키는 예시가 전부 앱에서 풀리고 쓸 수 있는
     # 파일인지 — 하나라도 빠지면 리허설 버튼이 조용히 적은 녹음으로 셋업된다(앱은 못 찾은 id 를 건너뛴다).
     presets = meta.get("presets") if isinstance(meta, dict) else None
     if not (isinstance(presets, dict) and presets):
@@ -437,10 +440,13 @@ def check_library(C, path_arg, list_bad):
     p = Path(raw).expanduser()
     rp = p.resolve()
     repo = C.REPO.resolve()
+    # 폴더 위치도 파일 이름처럼 --list-bad 일 때만 찍는다 — 고객 · 라인 이름이 들어 있을 수 있고, setup 이 이 출력을 .setup.log 에
+    # 남긴다
+    folder = f"recordings folder {p}" if list_bad else "recordings folder"
     # repo 안이면 막는다 — 이 repo 는 공개다. .gitignore 가 오디오를 막지만 그건 마지막 그물이고,
     # 고객 녹음이 repo 폴더에 있다는 것 자체가 사고 한 번(`git add -f`, 폴더째 복사)이면 유출이다.
     if rp == repo or repo in rp.parents:
-        report(FAIL, f"recordings folder {p} is inside the repo - keep recordings outside it "
+        report(FAIL, f"{folder} is inside the repo - keep recordings outside it "
                      "(this repo is public; .gitignore is only a backstop)", blocking=True)
         return
     # 폴더가 없거나 못 읽어도 앱은 뜬다 — 외부 녹음 목록만 비우고 계속 간다(app/session.py _load_library
@@ -451,14 +457,15 @@ def check_library(C, path_arg, list_bad):
     try:
         is_dir = rp.is_dir()
     except OSError as e:      # 못 읽는 상위 폴더 안이면 is_dir 이 EACCES 를 그대로 올린다(앱은 그래도 뜬다)
-        caveat(f"recordings folder {p} cannot be checked ({type(e).__name__}) - the app starts with no outside "
+        caveat(f"{folder} cannot be checked ({type(e).__name__}) - the app starts with no outside "
                f"recordings listed{mac}")
         return
     if not is_dir:
-        caveat(f"recordings folder {p} not found or not a folder - the app starts with no outside recordings listed")
+        caveat(f"{folder} not found or not a folder (--library / MOTOR_LIBRARY) - the app starts with no outside "
+               "recordings listed")
         return
     if not os.access(rp, os.R_OK | os.X_OK):
-        caveat(f"recordings folder {p} is not readable - the app starts with no outside recordings listed{mac}")
+        caveat(f"{folder} is not readable - the app starts with no outside recordings listed{mac}")
         return
     # 앱(app/session.py _load_library)과 **같은 목록**을 본다: 폴더 맨 위층만, LIBRARY_EXTS 만,
     # 파일 이름 순. 숨김 파일도 앱이 건너뛰지 않으므로 똑같이 센다(예: 외장 디스크의 '._' 파일은
@@ -468,7 +475,7 @@ def check_library(C, path_arg, list_bad):
     try:
         entries = sorted(rp.iterdir())
     except Exception as e:
-        caveat(f"recordings folder {p} cannot be listed ({type(e).__name__}) - the app starts with no outside "
+        caveat(f"{folder} cannot be listed ({type(e).__name__}) - the app starts with no outside "
                f"recordings listed{mac}")
         return
     for f in entries:
@@ -487,7 +494,7 @@ def check_library(C, path_arg, list_bad):
         report(WARN, f"recordings folder: {nested} audio file(s) sit in subfolders - the app lists only "
                      "the top level of the folder, move them up to see them")
     if not files:
-        caveat(f"recordings folder {p}: no audio files ({', '.join(exts)}) at its top level")
+        caveat(f"{folder}: no audio files ({', '.join(exts)}) at its top level")
         return
 
     import soundfile as sf
@@ -510,10 +517,10 @@ def check_library(C, path_arg, list_bad):
             resampled.append(f)
         if int(info.channels) != 1:
             multi.append(f)
-        if info.frames / max(sr, 1) < C.REC_MIN_S:
+        if info.frames / max(sr, 1) < C.TAKE_MIN_S:
             short.append(f)
     more = f" (scan stopped at {LIBRARY_SCAN_MAX})" if truncated else ""
-    report(OK, f"recordings folder {p}: {len(files)} audio file(s){more}")
+    report(OK, f"{folder}: {len(files)} audio file(s){more}")
     # 파일 이름은 기본으로 찍지 않는다 — 고객 · 라인 이름이 파일 이름에 들어 있는 경우가 흔하다.
     # caveat(마지막 판정에 다시 뜸)는 당일 손봐야 하는 것만(낮은 rate = 화면에서 빠지니 44.1 · 48 kHz 로
     # 다시 내보내야 한다), 나머지는 안내.
@@ -523,7 +530,7 @@ def check_library(C, path_arg, list_bad):
         (unreadable, "cannot be read - they will be skipped", False),
         (resampled, f"are not {C.SR} Hz - they are resampled on load (the microphone itself must be "
                     f"{C.SR} Hz)", False),
-        (short, f"are shorter than {C.REC_MIN_S:g}s - the verdict will be on hold for them", False),
+        (short, f"are shorter than {C.TAKE_MIN_S:g}s - the verdict will be on hold for them", False),
         (multi, "have more than one channel - only the first channel is used", False),
     )
     for lst, msg, is_caveat in groups:
@@ -585,6 +592,8 @@ def _our_running_demo(C, port):
     """.run.lock 가 가리키는 살아 있는 우리 데모의 pid, 없으면 None. common.sh stop_demo 와 같은 판정이다 —
     lock 4 · 5번째 줄(서버가 시작할 때 잰 명령줄 · 시작 시각)이 지금의 ps 출력과 **둘 다** 같아야 한다.
     PID 가 재사용돼 같은 venv python 으로 띄운 남의 프로세스를 가리켜도 시작 시각이 달라 걸리지 않는다.
+    6번째 줄(서버가 도는 폴더)이 있으면 이 폴더여야 한다 — 폴더를 복사하며 따라온 lock 은 다른 폴더의 데모다. 그 줄이 없는 옛 lock 은
+    그 프로세스가 이 폴더의 run.py 를 돌리고 있을 때만 우리 데모다(common.sh _runs_here 에 그대로 묻는다).
     신원 줄이 없는 옛 lock 은 확인할 수 없으므로 None(이 함수는 보고만 한다 — run.sh 도 그런 lock 의
     프로세스는 멈추지 않는다). 살아 있는지는 ps 로만 본다 — Windows 의 os.kill(pid, 0)은 확인이 아니라
     그 프로세스를 끝낸다."""
@@ -600,10 +609,25 @@ def _our_running_demo(C, port):
     want_start = lines[4].rstrip("\r") if len(lines) > 4 else ""
     if not want_cmd or not want_start:
         return None
+    want_here = lines[5].rstrip("\r") if len(lines) > 5 else ""
+    if want_here and want_here != str(C.REPO):
+        try:
+            if not os.path.samefile(want_here, C.REPO):
+                return None
+        except OSError:
+            return None
     cmd, start = _ps_identity(pid)
-    if cmd and cmd == want_cmd and start == want_start:
-        return pid
-    return None
+    if not cmd or cmd != want_cmd or start != want_start:
+        return None
+    if not want_here:
+        try:
+            p = subprocess.run(["bash", "-c", '. "$1"; _runs_here "$2" "$3" "$4"', "doctor", str(Path(__file__).resolve().with_name("common.sh")),
+                                str(pid), cmd, str(C.REPO)], capture_output=True, timeout=10)
+        except Exception:                      # bash 가 없다 · 시간 초과 — 확인할 수 없다
+            return None
+        if p.returncode != 0:
+            return None
+    return pid
 
 
 def check_port(C, port):
@@ -628,23 +652,27 @@ def check_port(C, port):
 # ── engine smoke ─────────────────────────────────────────────────────────────────────────
 
 def _pick_sample(demo_set):
-    """엔진 검사에 쓸 모터 녹음 하나: 검사용 정상 → 아무 정상 → 아무 모터 녹음 순."""
+    """엔진 검사에 쓸 모터 녹음 하나: 기본 예시 → 아무 정상 → 아무 모터 녹음 순."""
     if not demo_set:
         return None
     motors = [(it, p) for it, p in demo_set if not _is_noise(it)]
-    for want in ("test", "normal"):
-        for it, p in motors:
-            if want in str(it.get("role", "")).lower():
-                return it, p
+    from app import config as C
+    first = str(getattr(C, "DEFAULT_EXAMPLE", ""))
+    for it, p in motors:
+        if str(it.get("id")) == first:
+            return it, p
+    for it, p in motors:
+        if _role_kind(str(it.get("role", ""))) == "normal":
+            return it, p
     return motors[0] if motors else None
 
 
 def _contract_issues(res, C):
-    """analyse() 결과가 ARCH 5절 모양인지 가볍게 본다(수치 판정은 selftest 몫)."""
+    """analyse() 결과가 계약한 모양인지 가볍게 본다(수치 판정은 selftest 몫)."""
     out = []
     if not isinstance(res, dict):
         return [f"result is {type(res).__name__}, not a dict"]
-    for k in ("rec", "state", "verdict", "axes", "map", "disp"):
+    for k in ("rec", "state", "verdict", "axes", "windows", "map", "disp"):
         if k not in res:
             out.append(f"missing '{k}'")
     kind = (res.get("verdict") or {}).get("kind") if isinstance(res.get("verdict"), dict) else None
@@ -675,6 +703,14 @@ def check_engine(C, demo_set):
         report(FAIL, f"engine construction failed ({type(e).__name__}: {e})", blocking=True)
         return
     report(OK, f"engine {getattr(eng, 'name', '?')} {getattr(eng, 'version', '?')} constructed in {dt:.2f}s")
+    # embedding(ECHO, DAL 경유)은 없어도 데모가 돈다 — 대역 점수만으로 판정하고 화면에 그렇게 적는다. 그래서 막지 않고
+    # 마지막 판정에 다시 뜨게만 한다(caveat). 고치는 길: DAL 을 옆 폴더에 두고 bash setup.sh.
+    if getattr(eng, "embedding", False):
+        report(OK, f"embedding on: {C.EMB_MODEL} {C.EMB_VARIANT} through DAL "
+                   f"({getattr(getattr(eng, 'emb', None), 'dim', '?')} dims)")
+    else:
+        caveat(f"embedding off ({getattr(eng, 'embedding_note', None) or 'unknown reason'}) - the verdict uses the band "
+               "score only. Put the DAL checkout next to this folder (or set DAL_PATH) and run 'bash setup.sh'")
 
     pick = _pick_sample(demo_set)
     if pick is None:
@@ -688,7 +724,6 @@ def check_engine(C, demo_set):
     except Exception as e:
         report(FAIL, f"app.audio.load_audio cannot read {path.name} ({type(e).__name__}: {e})", blocking=True)
         return
-    pre_s = float(it.get("pre_s", C.REC_PRE_S))
 
     try:
         chk = eng.check(audio)
@@ -702,7 +737,7 @@ def check_engine(C, demo_set):
     # 기준 없이(셋업 전) 한 건 분석 — analyse() 는 절대 raise 하지 않는 것이 계약이다(오류 = 판정 보류).
     try:
         t0 = time.perf_counter()
-        res = eng.analyse("DOCTOR", "doctor", audio, pre_s)
+        res = eng.analyse("DOCTOR", "doctor", audio)
         dt = time.perf_counter() - t0
     except Exception as e:
         report(FAIL, f"analyse() raised ({type(e).__name__}: {e}) - it must never raise", blocking=True)
@@ -713,9 +748,27 @@ def check_engine(C, demo_set):
     else:
         report(OK, f"analyse({path.name}): {dt * 1000:.0f} ms for {len(audio) / C.SR:.1f}s of audio - "
                    f"state={res.get('state')} verdict={res['verdict'].get('kind')}")
-    budget_s = getattr(C, "ANALYSE_BUDGET_S", None) or C.REC_S
-    if dt > budget_s:
-        report(WARN, f"analysis took {dt:.1f}s - longer than {budget_s:g}s; the result screen will lag")
+    # 한 단위(10초, 2.5초마다 하나)의 계산이 단위 간격보다 길면 듣는 동안 판정이 계속 뒤처진다.
+    try:
+        n10 = int(C.ANA_WIN_S * C.SR)
+        ts = []
+        # 부를 때마다 값이 아주 조금(1 % 안쪽) 다른 소리로 잰다 — 같은 sample 이면 지난 진단이 남긴 cache 에서 0초에 나온다
+        g = 1.0 - 1e-7 * (time.time_ns() // 1000 % 90000)
+        for k in range(3):
+            x = audio[k * int(C.ANA_HOP_S * C.SR):][:n10]
+            if len(x) < n10:
+                break
+            t0 = time.perf_counter()
+            w = eng.window("DOCTOR_LIVE", x * g, k, k * float(C.ANA_HOP_S))
+            ts.append(time.perf_counter() - t0)
+        if ts:
+            med = sorted(ts)[len(ts) // 2]
+            slow = med > float(getattr(C, "WINDOW_BUDGET_S", 1.0))
+            report(WARN if slow else OK, f"window(): {med:.2f} s per 10 s window (one every {C.ANA_HOP_S:g} s)"
+                   + (" - the live verdict will lag behind" if slow else "")
+                   + ("" if isinstance(w, dict) and "scores" in w else f" - unexpected shape {str(w)[:80]}"))
+    except Exception as e:
+        report(FAIL, f"window() raised ({type(e).__name__}: {e}) - it must never raise", blocking=True)
     # 화면이 실제로 받는 모양으로 본다 — 백엔드가 보내기 전에 jsonable()(numpy → python, NaN → null)을
     # 거친다. 그 함수를 못 불러오면 엔진 출력 그대로 본다. NaN 토큰이 하나라도 나가면 브라우저는
     # 메시지를 통째로 버린다(click 데모 실측).
@@ -732,8 +785,7 @@ def check_engine(C, demo_set):
 
     # 실시간 5축: 최근 1초. slicer 가 hop 마다 창을 내므로 hop 보다 오래 걸리면 화면이 밀린다.
     try:
-        i0 = int(round(pre_s * C.SR))
-        x1 = audio[i0:i0 + C.WIN_N]
+        x1 = audio[C.SR:C.SR + C.WIN_N]
         if len(x1) < C.WIN_N:
             x1 = audio[-C.WIN_N:]
         times, lv = [], None

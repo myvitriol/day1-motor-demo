@@ -7,7 +7,10 @@
 #
 #   PYTHON=python3.12 bash setup.sh       # base interpreter for the venv (default: python3)
 #   SKIP_DOCTOR=1 / SKIP_SELFTEST=1       # skip a verification gate (.ready is then NOT written)
+#   SKIP_WARMUP=1                         # skip the last step (the first use of each example preset is then slow)
+#   HF_HUB_OFFLINE=1 bash setup.sh        # never download the embedding - use it only if it is already in the local cache
 #   MOTOR_LIBRARY=/path bash setup.sh     # doctor also checks the outside recordings folder
+#   DAL_PATH=/path/to/DAL bash setup.sh   # where the DAL checkout is (default: ../DAL; remembered afterwards)
 #   SETUP_NO_MIC=1 bash setup.sh          # doctor skips the audio input (run.sh sets it for --source file
 #                                         # and --selftest); .ready then says audio=skipped and the next
 #                                         # microphone 'bash run.sh' runs setup once more with the audio check
@@ -22,7 +25,7 @@ VENV="$HERE/.venv"
 export PYTHONUNBUFFERED=1
 
 B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; N=$'\033[0m'
-step(){ echo; echo "${B}[$1/6] $2${N}"; }
+step(){ echo; echo "${B}[$1/8] $2${N}"; }
 ok(){ echo "      ${G}OK${N}   $1"; }
 warn(){ echo "      ${Y}WARN${N} $1"; }
 die(){ echo "      ${R}FAIL${N} $1"; exit 1; }
@@ -84,14 +87,54 @@ VPY="$VENV/bin/python"; [ -x "$VPY" ] || VPY="$VENV/Scripts/python.exe"
 "$VPY" -m pip install --quiet --upgrade pip || warn "pip self-upgrade failed - continuing with the current pip"
 
 step 3 "Dependencies"
-# torch · 모델 weights 가 없어 몇 분이 아니라 대개 1분 안쪽이다. 이미 다 깔려 있으면 pip 는
-# 네트워크 없이도 0 으로 끝난다 — 현장에서 다시 돌아도 된다(requirements 가 그대로일 때).
+# 여기까지는 torch 가 없다 — 대개 1분 안쪽이다. 이미 다 깔려 있으면 pip 는 네트워크 없이도 0 으로 끝난다.
 "$VPY" -m pip install --quiet -r "$HERE/requirements.txt" \
   || die "pip install failed - the first run needs network access (later runs work offline)"
-mkdir -p "$HERE/.lock" && "$VPY" -m pip freeze > "$HERE/.lock/requirements.lock.txt"
-ok "installed (lock: .lock/requirements.lock.txt)"
+ok "installed"
 
-step 4 "Built-in examples (synthetic, fixed seeds)"
+step 4 "Embedding (ECHO through DAL) - optional"
+# 판정은 대역 점수와 embedding 점수를 하나로 합쳐 쓴다. embedding 은 사내 라이브러리 DAL 의 ECHO wrapper 를 **그대로**
+# 불러 쓴다: DAL 폴더는 읽기만 한다(checkout · install · 쓰기 없음) — venv 에 그 경로 한 줄(.pth)만 건다.
+# DAL 이 없거나 torch 를 못 깔아도 데모는 뜬다(대역 점수만으로 판정, 화면에 표시). 그래서 이 단계는 실패해도 막지 않는다.
+SITE="$("$VPY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+EMB_STATE="off"
+if DAL_DIR="$(dal_dir "$HERE")"; then
+  DAL_AT=""
+  if [ -e "$DAL_DIR/.git" ]; then DAL_AT=" @ $(git -C "$DAL_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')"; fi
+  ok "DAL found: $DAL_DIR$DAL_AT (used as it is - nothing is written there)"
+  mkdir -p "$HERE/.lock" && printf '%s\n' "$DAL_DIR" > "$HERE/.lock/dal_path"
+  printf '%s\n' "$DAL_DIR" > "$SITE/day1_dal.pth"
+  if ! "$VPY" -c 'import torch, torchaudio, einops, safetensors, huggingface_hub' >/dev/null 2>&1; then
+    echo "      installing torch (the slow part, a few hundred MB) ..."
+    TORCH_PKGS="$(grep -E '^(torch|torchaudio)[=<>~!]' "$HERE/requirements-embedding.txt" | tr '\n' ' ')"
+    if [ "$(uname -s)" = "Linux" ]; then
+      # Linux 의 PyPI 기본 wheel 은 CUDA 판이다(수 GB) — 데모는 CPU 로 돈다
+      # shellcheck disable=SC2086
+      "$VPY" -m pip install --quiet $TORCH_PKGS --index-url https://download.pytorch.org/whl/cpu \
+        || warn "could not install the CPU build of torch"
+    fi
+    "$VPY" -m pip install --quiet -r "$HERE/requirements-embedding.txt" \
+      || warn "could not install the embedding packages (requirements-embedding.txt)"
+  fi
+  # ECHO 의 원본 코드 · weight 는 DAL wrapper 가 HuggingFace cache 에서 읽는다. 여기서 한 번 받아 두고(첫 실행만
+  # 네트워크), 네트워크 없이도 읽히는지 확인한다 — 현장에는 네트워크가 없을 수 있다.
+  if "$VPY" "$HERE/tools/warm_embedding.py"; then
+    EMB_STATE="on"
+  else
+    warn "the embedding is not available - the demo runs with the band score only (the page says so)"
+  fi
+else
+  rm -f "$SITE/day1_dal.pth"
+  warn "DAL not found (looked at DAL_PATH, the place used last time, and ../DAL) - the demo runs with the band score only."
+  echo "           To use the embedding: put the DAL checkout next to this folder, or run  DAL_PATH=/path/to/DAL bash run.sh"
+fi
+mkdir -p "$HERE/.lock" && "$VPY" -m pip freeze > "$HERE/.lock/requirements.lock.txt"
+printf '%s\n' "$EMB_STATE" > "$HERE/.lock/embedding"
+# 네트워크는 위의 warm-up 에서만 쓴다 — 이 뒤의 진단 · selftest · 예시 준비는 cache 만 본다(run.sh 도 같다)
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE-1}"
+ok "embedding: $EMB_STATE (lock: .lock/requirements.lock.txt)"
+
+step 5 "Built-in examples (synthetic, fixed seeds)"
 # 예시 오디오는 git 에 넣지 않고 여기서 만든다 — repo 에 오디오 파일이 하나도 없어야
 # '고객 녹음이 섞이지 않았다'를 기계적으로 확인할 수 있다(.gitignore 가 오디오를 전부 막는다).
 # 매번 새로 만든다: setup 은 커밋이 바뀔 때만 돌고, 그 커밋이 생성기를 바꿨을 수 있다.
@@ -108,13 +151,13 @@ ok "examples: web/assets/examples (demo set) + .selftest_examples (selftest set,
 
 SKIPPED=""
 AUDIO_SKIPPED=0
-step 5 "Diagnosis"
+step 6 "Diagnosis"
 if [ "${SKIP_DOCTOR:-0}" = "1" ]; then
   warn "skipped (SKIP_DOCTOR=1)"
   SKIPPED="$SKIPPED doctor"
 elif [ "${SETUP_NO_MIC:-0}" = "1" ]; then
   # run.sh --source file · --selftest 가 불렀다 — 쓰지 않을 오디오 장치를 열어 보지 않는다. 다른 앱이
-  # Scarlett 을 쥐고 있으면 doctor 가 막아서 파일 리허설까지 못 하던 문제(r86 F23). 대신 .ready 에
+  # Scarlett 을 쥐고 있으면 doctor 가 막아서 파일 리허설까지 못 하던 문제. 대신 .ready 에
   # 'audio=skipped' 를 남겨, 다음 마이크 실행이 setup 을 한 번 더 돌려 장치를 확인하게 한다(run.sh).
   if ! "$VPY" "$HERE/doctor.py" --skip-audio; then
     echo
@@ -126,7 +169,7 @@ elif ! "$VPY" "$HERE/doctor.py"; then
   die "doctor reported blocking problems - setup is NOT demo-ready (SKIP_DOCTOR=1 to bypass)"
 fi
 
-step 6 "Selftest (synthetic set, end-to-end)"
+step 7 "Selftest (synthetic set, end-to-end)"
 if [ "${SKIP_SELFTEST:-0}" = "1" ]; then
   warn "skipped (SKIP_SELFTEST=1)"
   SKIPPED="$SKIPPED selftest"
@@ -143,16 +186,28 @@ fi
 # 3번째 줄 'audio=skipped' = 오디오 장치는 확인하지 않은 준비(마이크 없는 실행용). run.sh 는 키로
 # 첫 줄만 읽으므로 이 줄이 있어도 없어도 호환된다. `A && B` 가 아니라 if 로 쓴다 — { } 묶음의 마지막
 # 명령이 실패하면 set -e 가 setup 을 끝낸다.
-echo
-if [ -n "$SKIPPED" ]; then
-  warn "verification skipped:$SKIPPED - .ready NOT written, so the next 'bash run.sh' runs setup again"
-  echo "${B}Environment prepared (not verified).${N}"
-else
+if [ -z "$SKIPPED" ]; then
   {
     ready_key "$HERE"
     date -u +"%Y-%m-%dT%H:%M:%SZ"
     if [ "$AUDIO_SKIPPED" = "1" ]; then echo "audio=skipped"; fi
   } > "$HERE/.ready"
+fi
+
+step 8 "Warm-up (example presets)"
+# 예시 묶음 · 예시 녹음의 계산(10초 단위의 특징과 embedding)을 미리 해서 .cache 에 둔다 — 첫 시연에서 묶음을 고르고 수십 초를 기다리지
+# 않게. 검증이 아니라 준비라서 .ready 를 쓴 뒤에 하고, 실패하거나 도중에 멈춰도 데모는 돈다(처음 한 번 느릴 뿐이다).
+if [ "${SKIP_WARMUP:-0}" = "1" ]; then
+  warn "skipped (SKIP_WARMUP=1) - the first use of each example preset will be slow"
+elif ! "$VPY" "$HERE/run.py" --warm-cache; then
+  warn "the warm-up did not finish - the first use of an example preset may be slow"
+fi
+
+echo
+if [ -n "$SKIPPED" ]; then
+  warn "verification skipped:$SKIPPED - .ready NOT written, so the next 'bash run.sh' runs setup again"
+  echo "${B}Environment prepared (not verified).${N}"
+else
   echo "${B}Environment ready.${N}"
   if [ "$AUDIO_SKIPPED" = "1" ]; then
     echo "      The audio input was not checked (file rehearsal / selftest) - the next microphone run checks it first."

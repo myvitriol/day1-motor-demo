@@ -1,0 +1,8 @@
+# Optional: what the ECHO embedding needs (DAL's own "echo" extra + torch). Installed by setup.sh only when the DAL
+# checkout is found (next to this folder as ../DAL, or DAL_PATH). The torch pair is the one this demo was measured with;
+# on Linux setup takes the CPU build (the default PyPI wheel carries CUDA libraries the demo does not use).
+torch==2.12.0
+torchaudio==2.11.0
+einops>=0.3
+safetensors>=0.3
+huggingface_hub>=0.16
