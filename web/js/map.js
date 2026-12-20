@@ -4,7 +4,7 @@
    40배 벗어난 소리도 한 그림에 들어간다. 원 밖 점의 방향 = 가장 크게 다른 소리 쪽(불량 종류가 아니다).
    기준 점 = 한 대 기준이면 그 녹음의 겹치지 않는 10초들, 여러 대 기준이면 모터들. 별 = 지금 녹음, 옅은 점들 = 그 10초 단위들.
    기준이 없으면(관찰 · 차이 보기 · 불량만) 녹음끼리 거리로 펼친 그림(MDS)과 가장 닮은 쌍 · 가장 다른 쌍. */
-const MW=460, MH=380, CX=185, CY=175, MAP_R0=106, MAP_RMAX=148, MAP_AX=170;     /* 느슨 자리 원 · 가장 먼 자리 · 5축 이름의 반지름 */
+const MW=460, MH=380, CX=MW/2, CY=175, MAP_R0=106, MAP_RMAX=148, MAP_AX=170;     /* 원의 중심(가로는 틀의 한가운데) · 느슨 자리 원 · 가장 먼 자리 · 5축 이름의 반지름 */
 const mapR=r=>rUnit(r,MAP_R0/MAP_RMAX)*MAP_RMAX;
 const pct=(x,y)=>`left:${(x/MW*100).toFixed(2)}%;top:${(y/MH*100).toFixed(2)}%`;
 const LVLKEY={"-1":"loose","0":"normal","1":"strict"};
@@ -198,7 +198,7 @@ function polarMap(st,mp){
   if(self){
     svg+=`<path d="${starPath(sx,sy)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5">${ptTip(self.label||(r&&r.rec&&!lv?r.rec.label:L("starLive")),self.r,({in:true,out:false})[verdictNow()])}</path>`;
     const lt=L("starLab")(self.label||(r&&r.rec&&!lv?r.rec.label:""),lv);
-    const l0=lp.find(Boolean), left=l0?l0[0]>=sx:sx>MW-95;      /* 마름모 길과 반대쪽에 이름을 단다 */
+    const l0=lp.find(Boolean), lw=labBox(0,0,lt,LAB_PX.star,9,3,0,0).x1, left=l0?l0[0]>=sx:sx+17+lw>MW;      /* 마름모 길과 반대쪽에 이름을 단다. 길이 없으면 오른쪽, 틀을 넘으면 왼쪽 */
     const S1=(lf,dy,ay)=>{ const x=lf?sx-17:sx+17; return fitIn({x,y:sy+dy,ax:lf?1:0,ay,b:labBox(x,sy+dy,lt,LAB_PX.star,9,3,lf?1:0,ay)}); };
     const S2=(dy,ay)=>fitIn({x:sx,y:sy+dy,ax:0.5,ay,b:labBox(sx,sy+dy,lt,LAB_PX.star,9,3,0.5,ay)});
     const c=PL.pick([S1(left,-12,0),S1(!left,-12,0),S1(left,-14,1),S1(!left,-14,1),S1(left,14,0),S1(!left,14,0),S2(-22,1),S2(22,0),S1(left,-30,1),S1(!left,-30,1),S1(left,30,0),S1(!left,30,0),S2(-40,1),S2(40,0)]);
@@ -213,7 +213,7 @@ function polarMap(st,mp){
     labs.push(`<span class="lab mono" style="${pct(c.x,c.y)};transform:${c.tf};font-size:13px;font-weight:500;color:#333132">${esc(t)}</span>`); });
   /* 견본 · 기준에서 가장 벗어난 것의 이름 */
   for(const [x,y,kind,t] of named){
-    const rgt=kind==="f"?!(x>CX+150):true, dx=kind==="f"?10:8, yy=kind==="f"?y:y-9;
+    const dx=kind==="f"?10:8, yy=kind==="f"?y:y-9, rgt=!(x+dx+labBox(0,0,t,LAB_PX.n,1,0,0,0).x1>MW);
     const N=(nx,ny,ax,ay)=>fitIn({x:nx,y:ny,tf:`translate(${-ax*100}%,${-ay*100}%)`,b:labBox(nx,ny,t,LAB_PX.n,1,0,ax,ay)});
     const c=PL.pick([N(rgt?x+dx:x-dx,yy,rgt?0:1,0.5),N(rgt?x-dx:x+dx,yy,rgt?1:0,0.5),N(x,y+15,0.5,0.5),N(x,y-17,0.5,0.5),N(x+dx-2,y-9,0,1),N(x+dx-2,y+9,0,0),N(x-dx+2,y-9,1,1),N(x-dx+2,y+9,1,0),
                      N(rgt?x+dx+12:x-dx-12,yy,rgt?0:1,0.5),N(x,y-28,0.5,0.5),N(x,y+26,0.5,0.5),N(rgt?x-dx-12:x+dx+12,yy,rgt?1:0,0.5)]);
@@ -277,7 +277,7 @@ function mdsMap(st,mp){
   }
   if(self){
     svg+=`<circle cx="${f1(sx)}" cy="${f1(sy)}" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(sx,sy)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
-    const left=sx>MW-150, slab=L("starLab")(self.label||"");
+    const slab=L("starLab")(self.label||""), left=sx+17+labBox(0,0,slab,LAB_PX.star,9,3,0,0).x1>MW;
     labs.push(`<span class="lab star" style="${pct(left?sx-17:sx+17,sy+6)};${left?"transform:translateX(-100%)":""}">${esc(slab)}</span>`);
     PL.add({x0:sx-16,y0:sy-16,x1:sx+16,y1:sy+16},3); PL.add(labBox(left?sx-17:sx+17,sy+6,slab,LAB_PX.star,9,3,left?1:0,0),3);
   }
@@ -309,10 +309,10 @@ function mdsMap(st,mp){
 }
 function emptyMap(st){
   const r=S.result, lv=liveView();
-  let svg=[42,62,84].map(q=>`<circle cx="200" cy="205" r="${q*1.25}" fill="none" stroke="#dddbdc" stroke-width="1.4" stroke-dasharray="3 6"/>`).join("");
-  const labs=[`<span class="lab c" style="${pct(200,205)};color:#625f62;font-weight:700">${esc(L("emptyCenter"))}</span>`];
-  if(!lv&&r&&r.rec){ svg+=`<circle cx="388" cy="84" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(388,84)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
-    labs.push(`<span class="lab star" style="${pct(406,108)};transform:translateX(-100%)">${esc(L("starNoPlace")(r.rec.label))}</span>`); }
+  let svg=[42,62,84].map(q=>`<circle cx="${MW/2}" cy="205" r="${q*1.25}" fill="none" stroke="#dddbdc" stroke-width="1.4" stroke-dasharray="3 6"/>`).join("");
+  const labs=[`<span class="lab c" style="${pct(MW/2,205)};color:#625f62;font-weight:700">${esc(L("emptyCenter"))}</span>`];
+  if(!lv&&r&&r.rec){ svg+=`<circle cx="412" cy="48" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(412,48)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;      /* 별과 그 이름은 원들 위쪽 구석에 — 원에 얹히지 않게 */
+    labs.push(`<span class="lab star" style="${pct(438,70)};transform:translateX(-100%)">${esc(L("starNoPlace")(r.rec.label))}</span>`); }
   return {svg,labs:labs.join(""),leg:[],aria:L("ariaEmpty")};
 }
 ACT.pair=el=>{
