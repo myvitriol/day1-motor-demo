@@ -43,49 +43,57 @@ function renderDemo(){
 }
 
 /* ── 파형 카드 ─────────────────────────────────────────────── */
-function checkTx(c){
-  if(!c) return L("chkOk");
+/* 녹음 체크: 통과면 화면에 아무것도 두지 않는다(올리면 '녹음 체크 통과'). 실패 · 뺀 단위는 칩으로 — {chip, warn, tip} */
+const checkTx=c=>checkInfo(c).tip;      /* 풀어 쓴 한 줄(셋업 화면의 올리면 뜨는 글) */
+function checkInfo(c){
+  if(!c) return {chip:"",tip:L("chkOk")};
   const n=c.counts&&typeof c.counts==="object"?c.counts:{}, bad=fin(c.n_win)&&fin(c.n_valid)?c.n_win-c.n_valid:0;
   /* 까닭 하나만 — '쓸 수 있는 10초가 모자람(few)' 은 다른 까닭의 결과라 혼자일 때만 적는다 */
-  if(c.ok===false){ const fl=c.flags||[], w=fl.find(f=>f!=="few")||fl[0]; return L("chkBad")(w?L("flag_"+w):L("flag_error")); }
-  if(bad>0) return L("chkSkip")(bad,Object.keys(n).sort((a,b)=>n[b]-n[a]).slice(0,1).map(f=>L("flag_"+f)).join(" · "));
-  return L("chkOk");
+  if(c.ok===false){ const fl=c.flags||[], w=fl.find(f=>f!=="few")||fl[0], t=L("chkBad")(w?L("flag_"+w):L("flag_error")); return {chip:t,warn:true,tip:t}; }
+  if(bad>0){ const why=Object.keys(n).sort((a,b)=>n[b]-n[a]).slice(0,1).map(f=>L("flag_"+f)).join(" · "); return {chip:L("chkSkip")(bad),tip:L("chkSkipTip")(bad,why)}; }
+  return {chip:"",tip:L("chkOk")};
 }
-/* '방 소음보다 21 dB 더 크다' 의 세 조각. 더 작을 수도 있다(모터를 끈 채 · 마이크가 빠진 채) — 부호 대신 말을 바꾼다 */
+/* '방 소음 +21 dB' — 모터 소리가 방 소음보다 얼마나 큰가. 더 작을 수도 있다(모터를 끈 채 · 마이크가 빠진 채) — 그때는 − 부호.
+   풀어 쓴 말('방 소음보다 21 dB 더 크다')은 올리면 뜬다 */
 function paintOver(v){
-  const less=fin(v)&&+nf(v,0)<0;
-  setText($("overA"),L(less?"underA":"overA")); setText($("overVal"),fin(v)?nf(Math.abs(v),0)+" dB":"–"); setText($("overB"),L(less?"underB":"overB"));
+  const el=$("overVal"); if(!el) return;
+  const ok=fin(v), less=ok&&+nf(v,0)<0, num=ok?(less?"−":"+")+nf(Math.abs(v),0):"–";
+  setHtml(el,esc(num)+(ok?`<small>dB</small>`:""));
+  setAttr(el.parentElement,"title",ok?`${L(less?"underA":"overA")} ${nf(Math.abs(v),0)} dB ${L(less?"underB":"overB")}`:"");
+}
+/* 파형 카드 머리 오른쪽: 녹음 이름 · 길이 + 알림 칩(녹음 체크 실패 · 뺀 단위 · 섞은 소리). 듣는 동안에는 이름만(초는 가운데 단추에 있다) */
+function paintWaveMeta(){
+  const r=S.result, lv=liveView(), v=curVariant(), el=$("waveMeta"); if(!el) return;
+  let h="", tip="";
+  if(lv){ const tk=takeNow(), lab=tk&&tk.label||""; h=lab?`<b>${esc(lab)}</b>`:""; }
+  else if(r&&r.rec){
+    const ck=checkInfo(r.rec.check); tip=ck.tip;
+    h=`<b>${esc(L("mRec")(r.rec.label,nf(r.rec.dur_s,0)))}</b>`+
+      (v?`<span class="kchip try">${esc(L("chipMix")(sg(v.db,0)+" dB"))}</span>`:ck.chip?`<span class="kchip${ck.warn?" warn":""}">${ck.warn?ICON.warn:""}${esc(ck.chip)}</span>`:"");
+  }
+  setHtml(el,h); setAttr(el,"title",tip);
 }
 function renderWaveCard(st){
-  const r=S.result, lv=liveView(), known=noiseKnown(), v=curVariant();
-  let meta="";
-  if(lv) meta=liveMeta();
-  else if(r&&r.rec) meta=v?L("mVar")(r.rec.label,sg(v.db,0)+" dB",nf(r.rec.dur_s,0)):L("mRec")(r.rec.label,nf(r.rec.dur_s,0),checkTx(r.rec.check));
-  setText($("waveMeta"),meta);
-  setHtml($("waveLeft"),`<b>${esc(L("noiseK"))}</b><span>${esc(known?L("noiseAtSetup"):L("noiseNotYet"))}</span>`);
-  /* 글자 묶음(.ro)은 흐름 안에 둔다 — 칸 높이가 화면에 따라 줄어도 글자보다 작아지지 않는다. 화살표는 그 왼쪽에 겹쳐 그린다. */
-  setHtml($("waveRight"),!known?`<div class="lockmsg">${ICON.lock}<span>${esc(L("noiseLock"))}</span></div>`:
-    `<div class="rd"><svg class="arrow" width="14" height="52" viewBox="0 0 14 52" aria-hidden="true"><line x1="7" y1="9" x2="7" y2="43" stroke="#00796b" stroke-width="2"/>`+
-    `<path d="M7,3l-5,8h10z" fill="#00796b"/><path d="M7,49l-5,-8h10z" fill="#00796b"/></svg>`+
-    `<div class="ro"><span id="overA"></span><b id="overVal"></b><span id="overB"></span></div></div>`);
+  const r=S.result, lv=liveView(), known=noiseKnown();
+  paintWaveMeta();
+  /* 오른쪽 칸: '방 소음' + 큰 숫자. 방 소음을 재지 않았으면 숫자 자리에 '–' 와 자물쇠(올리면 까닭) */
+  setHtml($("waveRight"),`<div class="ro${known?"":" none"}"${known?"":` title="${esc(L("noiseLock"))}"`}><span>${known?"<i></i>":ICON.lock}${esc(L("noiseK"))}</span><b id="overVal">–</b></div>`);
   const val=lv?S.overNoiseDb:(r&&r.level?r.level.over_noise_db:null);
   if(known) paintOver(val);
-  setText($("waveCap"),lv?L("capLive")(ns(ANA().hop_s),ns(ANA().win_s)):r?L(known?"capWave":"capWaveNoNoise"):L("capIdle"));
-  const wm=$("waveMsg"); setHidden(wm,!!(lv||r)); setText(wm,L("waveEmpty"));
+  /* 그림 읽는 법은 그림에 올리면 뜬다 */
+  setAttr($("wavePlot"),"title",lv?L("capLive")(ns(ANA().hop_s),ns(ANA().win_s)):r?L(known?"capWave":"capWaveNoNoise"):L("capIdle"));
+  const wm=$("waveMsg"); setHidden(wm,!!(lv||r)); setText(wm,L("recNone")); setAttr(wm,"title",L("waveEmpty"));
 }
 
 /* ── 소리 5축 ──────────────────────────────────────────────────
-   축 하나의 그림 = 왼쪽: 기준 값들(회색 점) · 가운데: 막대(기준의 가운데에서 이 녹음의 가운데값까지) · 오른쪽: 이 녹음의 10초
-   단위마다의 값(작은 점, 왼쪽이 처음). 회색 띠 = 기준이 있던 범위, 점선 = 띠에 여유를 더한 선(넘으면 '점선 밖').
-   판정에는 들어가지 않는다 — 판정은 오른쪽 점수 하나. 듣는 동안에는 단위가 들어올 때마다 점이 쌓이고, 지금 소리 1초의 값은
-   파란 줄로 따로 움직인다. 기준이 없으면(관찰) 이 녹음의 값과 퍼짐만, 기준이 적으면(차이 보기) 기준 값과의 차이만 그린다.
-   처음 보는 사람이 읽을 수 있게 그림 아래에 읽는 법 한 줄을 늘 두고, 축마다 마우스를 올리면 무엇을 재는지 쉬운 말로 뜬다(axTip). */
-function axGeom(W,H){
-  W=Math.max(48,Math.round(W)||120); H=Math.max(40,Math.round(H)||100);
-  const T=8, U=H-16, bx=Math.round(W*0.04), barW=clamp(W*0.15,11,22);
-  return {W,H,T,bx,bw:W-2*bx,yz:z=>T+(5-clamp(z,-3,5))*U/8, ya:q=>H/2-clamp(q,-1,1)*(H/2-T),
-          barW,barX:W*0.455-barW/2, d0:W*0.085,d1:W*0.33, t0:W*0.62,t1:W*0.94, o0:W*0.12,o1:W*0.88};
-}
+   그림 하나에 막대 다섯 — 축마다 제 색, 세로 자는 하나다: z = (값 − 기준의 가운데) ÷ 기준의 퍼짐. 가운데 실선 = 기준의 가운데,
+   위 = 기준보다 큼. 칸마다 뒤에서 앞으로: 회색 띠(기준 값들이 있던 범위) · 점선(띠 + 여유 — 막대가 넘으면 '밖') · 작은 점(10초
+   단위마다, 막대 양옆에 들어온 순서로) · 막대(쓸 수 있는 단위들의 가운데값) · 견주는 녹음의 빈 표식 · 듣는 동안 지금 1초의 줄.
+   판정에는 들어가지 않는다 — 판정은 오른쪽 점수 하나. 듣는 동안에는 10초 단위가 들어올 때마다 막대가 새 가운데값으로 옮겨 가고,
+   첫 단위가 차기 전에는 지금 1초의 값을 옅은 막대로 따라간다. 기준의 퍼짐이 없으면(기준 없음 · 기준이 두세 개) z 가 없다 —
+   축마다 미리 정한 눈금(화면 전용)에 잰 값을 그대로 세운다.
+   그림의 요소는 한 번만 만들고(axSkeleton) 자리만 바꾼다. 메시지마다 다시 만들면 막대가 움직이지 않는다.
+   화면에는 이름 · 숫자 · 표식만 둔다. 읽는 법은 마우스를 올리면 뜬다(title). */
 const axDec=key=>key==="wobble"?2:1;
 function axUnit(key,a){ return (a&&a.unit)||((key==="wobble"||key==="perc")?"%":"dB"); }
 function axNum(key,v,a){ if(!fin(v)) return "–"; const d=axDec(key); return (key==="loud"&&!(a&&a.aux&&a.aux.mode==="dbfs"))?sg(v,d):nf(v,d); }
@@ -96,8 +104,21 @@ function axSub(key,a,st){
   return L("axSub_"+key);
 }
 const hasBand=a=>!!(a&&fin(a.center)&&fin(a.spread)&&+a.spread>0&&Array.isArray(a.band)&&fin(a.band[0])&&fin(a.band[1]));
-/* 축마다 이만큼(위아래 각각)은 늘 보이게 한다 — 고른 녹음의 아주 작은 흔들림이 칸을 꽉 채워 커 보이지 않게(화면 전용 값) */
-const AX_SPAN={wobble:0.12,tone:4,loud:3,sharp:3,perc:4};
+const axHasZ=a=>!!(a&&fin(a.center)&&fin(a.spread)&&+a.spread>0);
+/* 세로 자(화면 전용 값). z 는 −3 … +4 사이를 고르게, 그 밖은 눌러서 그린다 — 아무리 커도 잘리지 않고, 큰 것이 늘 더 위다.
+   자의 범위를 고정해 두어 녹음이 바뀌어도 가운데 실선과 점선이 제자리에 있다. */
+const AXZ={up:4,upR:2,dn:3,dnR:0.6,lo:-3.8,hi:6.15};
+function axU(z){ z=+z; return z>AXZ.up?AXZ.up+AXZ.upR*(1-AXZ.up/z):z<-AXZ.dn?-(AXZ.dn+AXZ.dnR*(1+AXZ.dn/z)):z; }
+const axYz=z=>(AXZ.hi-axU(z))/(AXZ.hi-AXZ.lo);      /* 0 = 맨 위 · 1 = 맨 아래 */
+/* 기준의 퍼짐이 없을 때의 눈금(화면 전용 값): 축마다 [바닥, 꼭대기]. 크기는 기준의 가운데가 있으면 그 가운데와의 차이(dB)다. */
+const AX_METER={wobble:[0,1.5],tone:[0,40],loud:[-60,0],sharp:[-30,0],perc:[0,10]}, AX_METER_DELTA=[-12,12];
+function axYm(key,v,a){
+  const m=key==="loud"&&!(a&&a.aux&&a.aux.mode==="dbfs")?AX_METER_DELTA:AX_METER[key];
+  let f=(+v-m[0])/(m[1]-m[0]); f=f>0.9?0.9+0.1*(1-0.9/f):Math.max(0,f);
+  return 1-f;
+}
+/* '+2.6' · '−0.5' · '+37' — 부호는 늘, 10 아래는 소수 한 자리, 10 부터는 정수 */
+function axZtx(z){ if(!fin(z)) return "–"; const a=Math.abs(+z), s=a>=9.95?String(Math.round(a)):a.toFixed(1); return (+s===0?"":+z>0?"+":"\u2212")+s; }
 /* 적용된 기준의 5축 통계(가운데 · 퍼짐 · 띠 · 점선 · 기준 값들) — 듣는 동안의 그림이 쓴다. 서버가 적용본에 실어 주면(applied.axes)
    그것을, 없으면 같은 적용본으로 잰 직전 결과의 것을 쓴다. 둘 다 없으면 메시지의 z(퍼짐의 몇 배인가)만으로 그린다. */
 function refAxes(){
@@ -124,56 +145,6 @@ function axesView(st){
             z:med(use.map(d=>d.z)),out,dots,n};
   });
 }
-/* 그림 하나. o = {st, live(지금 1초의 값 · z), hist(첫 단위 전까지 1초마다의 자취), cmp(견주는 녹음의 값), color} */
-function axSvg(a,o,g){
-  const key=a.key, f=v=>(+v).toFixed(1), fOnly=o.st==="faults", x1=g.bx+g.bw, dotC=fOnly?"#c2570c":"#5f5c5e", ink="#1f1d1e";
-  const refs=(a.ref||[]).filter(fin).map(Number), vals=a.dots.filter(d=>d.v!=null).map(d=>d.v);
-  /* 세로 자: ①띠가 있으면 퍼짐의 몇 배(−3…+5) ②기준 값만 있으면 그 가운데에서의 차이 ③기준이 없으면 이 녹음의 가운데에서의 차이 ④z 만 */
-  let Y=null, c=null, zOnly=false, self=false; const band=hasBand(a);
-  if(band){ c=+a.center; Y=v=>g.yz((v-c)/a.spread); }
-  else if(isRefState(o.st)&&!fin(a.center)&&(a.dots.some(d=>d.z!=null)||(o.live&&fin(o.live.z)))){ zOnly=true; }
-  else{ const h=(o.hist||[]).map(x=>x.v).filter(fin), base=fin(a.center)?+a.center:vals.length?med(vals):h.length?med(h):null;
-    self=!fin(a.center); c=base;
-    if(c!=null){ const far=Math.max(0,...refs.concat(vals,vals.length?[]:h).map(v=>Math.abs(v-c))), half=Math.max(AX_SPAN[key],far*1.12); Y=v=>g.ya((v-c)/half); } }
-  const yOf=(v,z)=>zOnly?(fin(z)?g.yz(+z):null):(Y&&fin(v)?Y(+v):null);
-  let h=`<svg viewBox="0 0 ${g.W} ${g.H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(o.aria||"")}">`;
-  if(band){ const yt=Y(+a.band[1])-3.4, yb=Y(+a.band[0])+3.4;
-    h+=`<rect x="${g.bx}" y="${f(yt)}" width="${g.bw}" height="${f(Math.max(2,yb-yt))}" rx="6" fill="${fOnly?"#f6e4d6":"#ebe9ea"}"/>`;
-  }else h+=`<rect x="${g.bx}" y="6" width="${g.bw}" height="${g.H-12}" rx="6" fill="#f7f6f7"/>`;
-  if(band&&!fOnly&&Array.isArray(a.edge)) for(const e of a.edge) if(fin(e)){ const y=f(Y(+e));
-    h+=`<line x1="${g.bx}" y1="${y}" x2="${x1}" y2="${y}" stroke="#9e9b9d" stroke-width="1.3" stroke-dasharray="4 4"/>`; }
-  const y0=zOnly?g.yz(0):Y&&c!=null?Y(c):null;
-  if(y0!=null&&!self) h+=`<line x1="${g.bx}" y1="${f(y0)}" x2="${x1}" y2="${f(y0)}" stroke="#7d7a7c" stroke-width="1.3"/>`;
-  /* 기준 값들: 순서대로 왼쪽에(블록 · 모터) */
-  const rn=refs.length; if(Y) refs.forEach((v,i)=>{ const x=rn>1?g.d0+(g.d1-g.d0)*i/(rn-1):(g.d0+g.d1)/2;
-    h+=`<circle cx="${f(x)}" cy="${f(Y(v))}" r="3.2" fill="${dotC}" stroke="#fff" stroke-width="1"/>`; });
-  /* 이 녹음의 단위들: 시간 순서대로. 자리는 다 들었을 때의 개수로 나눠 두어 듣는 동안 점이 밀리지 않는다 */
-  const xa=self?g.o0:g.t0, xb=self?g.o1:(fin(o.cmp)?g.W*0.80:g.t1), nx=Math.max(1,(a.n||1)-1), px=i=>xa+(xb-xa)*Math.min(1,i/nx), rr=a.n>24?1.8:2.5;
-  if(!a.dots.length&&o.hist&&o.hist.length){          /* 첫 10초가 차기 전: 1초마다의 값이 지나온 자취. 값이 없던 1초에서 끊고, 끝 점은 지금 값이 있을 때만 */
-    const px1=i=>xa+(xb-xa)*Math.min(1,i/9), segs=[[]];
-    o.hist.forEach((p,i)=>{ const y=yOf(p.v,p.z); if(y!=null) segs[segs.length-1].push([px1(i),y]); else if(segs[segs.length-1].length) segs.push([]); });
-    for(const s of segs) if(s.length>1) h+=`<polyline points="${s.map(p=>f(p[0])+","+f(p[1])).join(" ")}" fill="none" stroke="#2a6fb0" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".7"/>`;
-    const n=o.hist.length-1, e=o.hist[n], ye=yOf(e.v,e.z); if(ye!=null) h+=`<circle cx="${f(px1(n))}" cy="${f(ye)}" r="2.8" fill="#2a6fb0"/>`; }
-  a.dots.forEach((d,i)=>{ const y=yOf(d.v,d.z); if(y==null) return;
-    h+=d.ok?`<circle cx="${f(px(i))}" cy="${f(y)}" r="${rr}" fill="${ink}" fill-opacity=".62"/>`:`<circle cx="${f(px(i))}" cy="${f(y)}" r="${rr}" fill="#fff" stroke="#9e9b9d" stroke-width="1.3"/>`; });
-  /* 막대(기준의 가운데 → 이 녹음의 가운데값). 기준이 없으면 가운데값 자리의 굵은 줄 */
-  const yv=yOf(a.value,a.z), showBar=yv!=null&&a.valid!==false&&(a.value!=null||zOnly)&&!(liveView()&&!a.dots.length);
-  if(showBar&&self) h+=`<line x1="${f(g.o0-4)}" y1="${f(yv)}" x2="${f(g.o1+4)}" y2="${f(yv)}" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`;
-  else if(showBar&&y0!=null){
-    const up=yv<=y0, hh=Math.max(4,Math.abs(yv-y0)), t=up?y0-hh:y0, cx=g.barX+g.barW/2, z=band?(a.value-c)/a.spread:zOnly?a.z:null;
-    h+=`<rect x="${f(g.barX)}" y="${f(t)}" width="${f(g.barW)}" height="${f(hh)}" rx="3" fill="${ink}"/>`;
-    if(z!=null&&z>5) h+=`<path d="M${f(cx-6)},6 L${f(cx)},0 L${f(cx+6)},6" fill="none" stroke="${ink}" stroke-width="2"/>`;
-    if(z!=null&&z<-3) h+=`<path d="M${f(cx-6)},${g.H-6} L${f(cx)},${g.H} L${f(cx+6)},${g.H-6}" fill="none" stroke="${ink}" stroke-width="2"/>`;
-    if(a.out) h+=`<rect x="${f(g.barX-5)}" y="${f(Math.max(1,t-5))}" width="${f(g.barW+10)}" height="${f(Math.min(hh+10,g.H-Math.max(1,t-5)-1))}" rx="5" fill="none" stroke="#333132" stroke-width="2"/>`;
-  }
-  /* 견주는 녹음(스펙트로그램 탭에서 고른 것)의 값: 빈 막대 */
-  if(fin(o.cmp)&&y0!=null&&Y){ const yc=Y(+o.cmp), hh=Math.max(4,Math.abs(yc-y0)), bw=g.barW*0.8;
-    h+=`<rect x="${f(g.W*0.9-bw/2)}" y="${f(Math.min(yc,y0))}" width="${f(bw)}" height="${f(hh)}" rx="3" fill="none" stroke="${o.cmpCol}" stroke-width="2" stroke-dasharray="4 3"/>`; }
-  /* 지금 소리 1초: 막대 자리를 가로지르는 파란 줄 */
-  if(o.live){ const y=yOf(o.live.v,o.live.z); if(y!=null){ const xm=self?(g.o0+g.o1)/2:g.barX+g.barW/2, hw=self?(g.o1-g.o0)/2+5:g.barW/2+6;
-    h+=`<line x1="${f(xm-hw)}" y1="${f(y)}" x2="${f(xm+hw)}" y2="${f(y)}" stroke="#2a6fb0" stroke-width="3" stroke-linecap="round"/>`; } }
-  return h+"</svg>";
-}
 /* 스펙트로그램에서 고른 비교 녹음(닮은 정상 · 닮은 견본)의 5축 값. 한 대 기준의 '기준 녹음' 은 가운데 실선이 곧 그 값이라 따로 그리지 않는다 */
 function cmpInfo(st){
   const r=S.result; if(liveView()||!r||!r.nearest||S.tab==="a"||S.tab==="d") return null;
@@ -182,19 +153,6 @@ function cmpInfo(st){
   return {id,fault:!normal,label:labelOf(id),axes:ok?axByKey(S.cmp.data.axes):null};
 }
 const MK={
-  bar:'<span class="mk" style="width:9px;height:12px;border-radius:2px;background:#1f1d1e"></span>',
-  med:'<span class="mk" style="width:16px;height:0;border-top:2.6px solid #1f1d1e;border-radius:2px"></span>',
-  wdot:'<svg class="mk" width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><g fill="#1f1d1e" fill-opacity=".62"><circle cx="2.5" cy="6" r="2.3"/><circle cx="9" cy="3.5" r="2.3"/><circle cx="15.5" cy="5.5" r="2.3"/></g></svg>',
-  skip:'<span class="mk" style="width:8px;height:8px;border-radius:50%;border:1.5px solid #9e9b9d;background:#fff"></span>',
-  now:'<span class="mk" style="width:14px;height:0;border-top:3px solid #2a6fb0;border-radius:2px"></span>',
-  dot:'<span class="mk" style="width:7px;height:7px;border-radius:50%;background:#5f5c5e"></span>',
-  fdot:'<span class="mk" style="width:7px;height:7px;border-radius:50%;background:#c2570c"></span>',
-  zero:'<span class="mk" style="width:16px;height:0;border-top:1.5px solid #7d7a7c"></span>',
-  band:'<span class="mk" style="width:14px;height:10px;border-radius:3px;background:#ebe9ea"></span>',
-  fband:'<span class="mk" style="width:14px;height:10px;border-radius:3px;background:#f6e4d6"></span>',
-  margin:'<span class="mk" style="width:16px;height:0;border-top:1.5px dashed #9e9b9d"></span>',
-  ov:'<svg class="mk" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="9" rx="2" fill="none" stroke="#625f62" stroke-width="1.8" stroke-dasharray="3 2"/></svg>',
-  ovf:'<svg class="mk" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="9" rx="2" fill="none" stroke="#c2570c" stroke-width="1.8" stroke-dasharray="3 2"/></svg>',
   normal:'<span class="mk" style="width:9px;height:9px;border-radius:50%;background:#5f5c5e"></span>',
   block:'<span class="mk" style="width:7px;height:7px;border-radius:50%;background:#8a8789"></span>',
   fault:'<span class="mk" style="width:10px;height:10px;border-radius:50%;background:#c2570c"></span>',
@@ -203,103 +161,149 @@ const MK={
   diaIn:'<span class="mk" style="width:9px;height:9px;transform:rotate(45deg);border:2.5px solid #00796b;background:#fff"></span>',
   diaOut:'<span class="mk" style="width:9px;height:9px;transform:rotate(45deg);border:2.5px solid #b24a05;background:#fff"></span>',
   ring:'<span class="mk" style="width:11px;height:11px;border-radius:50%;border:2.2px solid #00a884;background:rgba(0,168,132,.07)"></span>',
+  /* 5축 그림의 표식 */
+  axBar:'<span class="mk axmk" aria-hidden="true">'+[["wobble",7],["tone",12],["loud",5],["sharp",9],["perc",6]].map(x=>`<i style="height:${x[1]}px;background:var(--ax-${x[0]})"></i>`).join("")+'</span>',
+  axBand:'<span class="mk" style="width:16px;height:11px;border-radius:3px;background:#e4e2e3"></span>',
+  axLine:'<span class="mk" style="width:16px;height:1.5px;background:repeating-linear-gradient(90deg,#625f62 0 6px,transparent 6px 10px)"></span>',
+  axDot:'<span class="mk" style="width:8px;height:8px;border-radius:50%;background:#a3a0a2"></span>',
+  axNow:'<span class="mk" style="width:16px;height:3px;border-radius:2px;background:#1f1d1e"></span>',
+  axCtr:'<span class="mk" style="width:14px;height:0;border-top:2px solid #9e9b9d"></span>',
+  axCmp:'<span class="mk" style="box-sizing:border-box;width:18px;height:9px;border-radius:5px;border:2px solid #625f62;background:#fff"></span>',
+  axCmpF:'<span class="mk" style="box-sizing:border-box;width:18px;height:9px;border-radius:5px;border:2px solid #c2570c;background:#fff"></span>',
 };
 const legItem=(mk,tx)=>`<span>${mk}${esc(tx)}</span>`;
-/* 축 한 칸의 설명(마우스를 올리면): 이 축이 무엇을 재는지 · 그림을 읽는 법 · 아래 숫자가 무엇인지. 쉬운 말로만 쓴다. */
-function axTip(key,a,st,vt,kind){
-  const what=key!=="loud"?L("axTip_"+key):a&&a.aux&&a.aux.mode==="dbfs"?L("axTip_loudAbs"):L(st==="faults"?"axTip_loudF":"axTip_loud");
-  return L("axName_"+key)+" — "+what+"\n"+L("axTipHow_"+kind)+(vt?"\n"+L("axTipVal")(vt):"");
-}
-/* 기준 쪽 한 줄: 띠(기준이 있던 범위)의 숫자. 범위 숫자와 단위는 한 덩어리로(줄바꿈 없는 공백 · word joiner) — 좁은 칸에서 단위나
-   뒤 숫자만 다음 줄로 떨어지지 않게. 줄은 이름과 숫자 사이에서만 바뀐다. */
-function axRange(a,st){
-  const key=a.key, rg=(lo,hi)=>`${axNum(key,lo,a)}\u00a0–\u2060\u00a0${axNum(key,hi,a)}\u00a0${axUnit(key,a)}`, refs=(a.ref||[]).filter(fin).map(Number);
-  if(st==="s0"){ const v=a.dots.filter(d=>d.v!=null).map(d=>d.v); return v.length>1?L("rgSelf")(rg(Math.min(...v),Math.max(...v))):v.length?L("rgSelf")(axFmt(key,v[0],a)):""; }
-  if(hasBand(a)) return L("rg_"+st)(rg(a.band[0],a.band[1]));
-  if(st==="faults"&&refs.length) return L("rg_faults")(refs.length>1?rg(Math.min(...refs),Math.max(...refs)):axFmt(key,refs[0],a));      /* 견본은 기준이 아니다 */
-  if(!refs.length) return isRefState(st)&&!fin(a.center)?"":L("rgNone");
-  return L("rgFew")(refs.length>1?rg(Math.min(...refs),Math.max(...refs)):axFmt(key,refs[0],a));
-}
 function axSkeleton(el){
   if(el.dataset.ready) return;
-  const row=(t,c,p)=>[0,1,2,3,4].map(i=>`<${t} class="${c}" id="${p}${i}"></${t}>`).join("");
-  el.innerHTML=`<div class="axhead"><b id="axT"></b><span class="note" id="axNote"></span><span class="chips" id="axChips"></span></div>`+
-    `<div class="axgrid">${row("div","axn","axN")}${row("span","axs","axS")}${row("div","axplot","axP")}${row("span","axv","axV")}${row("span","axr","axR")}</div><div class="axleg" id="axLeg"></div>`;
+  const col=(k,i)=>`<div class="axcol" id="axC${i}" data-k="${k}"><i class="axband" id="axB${i}" hidden></i><i class="axzero" id="axZ0${i}"></i>`+
+    `<i class="axedge" id="axEh${i}" hidden></i><i class="axedge" id="axEl${i}" hidden></i><i class="axctr" id="axCt${i}" hidden></i><span class="axdots" id="axD${i}"></span>`+
+    `<i class="axbar off" id="axBar${i}"></i><i class="axcmp" id="axCm${i}" hidden></i><i class="axnow off" id="axNw${i}"></i>`+
+    `<span class="axlab off" id="axL${i}"><span class="axz" id="axZ${i}"></span><span class="outtag" id="axO${i}" hidden></span></span></div>`;
+  el.innerHTML=`<div class="axhead"><b id="axT"></b><span class="chips" id="axChips"></span></div>`+
+    `<div class="axchart" id="axChart" role="img"><div class="axplot" id="axPlot"><div class="axarea"><span class="axzlab" id="axZl"></span>${AXES.map(col).join("")}</div></div>`+
+    `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" id="axN${i}" data-k="${k}"><b id="axNm${i}"></b><span class="axv" id="axV${i}"></span></div>`).join("")}</div></div>`+
+    `<div class="axleg" id="axLeg"></div>`;
   el.dataset.ready="1";
 }
-/* '점선 밖' 표시의 글자. 다섯 이름 옆에 모두 들어가면 그대로, 하나라도 안 들어가면 다섯 칸 다 짧은 '밖' — 표시가 생기고 없어질 때
-   이름 줄이 두 줄이 되어 그림이 움직이는 일이 없고, 한 줄에 두 가지 표시가 섞이지 않는다 */
-const outTagOf=w=>L(AXES.every(k=>labW(L("axName_"+k),13)*0.98+8+labW(L("outTag"),11)+18<=w)?"outTag":"outTagS");
+/* 같은 값이면 style 을 건드리지 않는다 — 1초마다 불려도 진행 중인 움직임(transition)이 끊기지 않는다 */
+function axCss(el,k,v){ if(!el) return; const c=el._ax||(el._ax={}); if(c[k]===v) return; c[k]=v; el.style.setProperty(k,v); }
+const axPct=f=>(f*100).toFixed(2)+"%";
+/* 10초 단위의 점들: 있는 요소는 그대로 두고 자리만 고친다(새로 들어온 것만 생긴다) */
+function axDots(box,pts){
+  while(box.children.length>pts.length) box.removeChild(box.lastChild);
+  pts.forEach((p,i)=>{ let d=box.children[i]; if(!d){ d=document.createElement("i"); box.appendChild(d); }
+    setCls(d,"axdot"+(p.hollow?" h":"")+(p.small?" s":"")); axCss(d,"left",p.x); axCss(d,"top",p.y); });
+}
+const AX_TIGHT=215, AX_NARROW=104;      /* 낮은 칸: 범례를 빼고 숫자를 한 단계 작게 · 좁은 칸: 숫자를 한 단계 작게 */
 function renderAxes(st){
   const el=$("axPanel"); if(!el) return;
   axSkeleton(el);
   const r=S.result, lv=liveView(), live=lv&&S.live&&S.phase==="listening", v=curVariant(), lab=r&&r.rec?r.rec.label:"";
-  const list=axesView(st), again=!lv&&!!(r&&r.pending), any=lv||!!(r&&r.rec&&!again), nw=list.length?Math.max(...list.map(a=>a.dots.length)):0, cmp=cmpInfo(st);
-  const idle=!any?refAxes():null, banded=AXES.some((k,i)=>hasBand(idle?idle[k]:list[i]));      /* 띠는 기준이 넷부터 생긴다(엔진) — 판정 전이라도 있으면 그린다 */
-  const kind=isRefState(st)?"bar":st==="faults"?"faults":st==="diff"?(banded?"diffB":"diff"):"self";
-  const refDots=()=>legItem(MK.dot,oneRef(st)?L("lgRefB")(nBlock()):L("lgRefM")(nMotor()));      /* 한 대 기준의 점은 그 모터의 10초들이다 */
-  /* 머리줄: 이름 · 상태 칩 · 설명 한 줄 */
-  setText($("axT"),L("axHead"));
-  setText($("axNote"),!any?L(again?"tagAgain":"axNoteWait"):L("axNote_"+kind));
+  const again=!lv&&!!(r&&r.pending), any=lv||!!(r&&r.rec&&!again), cmp=cmpInfo(st), idle=!any?refAxes():null, fOnly=st==="faults";
+  /* 첫 녹음 전: 빈 칸 다섯. 적용된 기준이 있으면 그 자리(띠 · 점선)까지 — 듣기 시작하면 그 위에 막대가 선다 */
+  const list=axesView(st).map(a=>idle?Object.assign({},idle[a.key]||{},{key:a.key,value:null,valid:false,out:false,z:null,dots:[],n:1}):a);
+  const nw=Math.max(0,...list.map(a=>a.dots.length));
+  const lval=k=>live?{v:S.live.valid[k]!==false&&fin(S.live.values[k])?+S.live.values[k]:null,z:S.live.valid[k]!==false&&fin(S.live.z[k])?+S.live.z[k]:null}:null;
+  /* z 로 그리나(기준의 퍼짐을 안다 · 메시지에 z 가 온다), 잰 값을 그대로 세우나 */
+  const zMode=list.some((a,k)=>axHasZ(a)||fin(a.z)||a.dots.some(d=>d.z!=null)||(live&&lval(k).z!=null)), anyCtr=list.some(a=>fin(a.center));
+  /* 머리줄: 이름 + 칩 하나 */
+  setText($("axT"),L("axHead")); setAttr($("axT"),"title",L(!zMode?"axHeadTipM":fOnly?"axHeadTipF":"axHeadTip"));
+  const ct=(cls,tx,pre)=>`<span class="chip${cls?" "+cls:""}">${pre||""}<span class="axct">${esc(tx)}</span></span>`;
   let chip="";
-  if(lv) chip=`<span class="chip live"><i></i>${esc(nw?L("chipLiveN")(nw):L("chipLive"))}</span>`;
-  else if(any) chip=v?`<span class="chip try">${ICON.try}${esc(L("chipTry")(lab,sg(v.db,0)+" dB"))}</span>`
-                         :`<span class="chip">${esc(L("chipSum")(lab,list[0].n||0))}</span>`;
+  if(!zMode&&!isRefState(st)) chip=ct("",L(st==="s0"||!anyCtr?"axNoRef":fOnly?"axFewF":"axFew"));
+  else if(lv) chip=ct("live",nw?L("chipLiveN")(nw):L("chipLive"),"<i></i>");
+  else if(again) chip=ct("",L("tagAgain"));
+  else if(any) chip=v?ct("try",L("chipTry")(lab,sg(v.db,0)+" dB"),ICON.try):ct("",lab);
   setHtml($("axChips"),chip);
-  const g=axGeomOf(), outTag=outTagOf(g.W);
+  /* 칸의 크기(px) — 최소 막대 높이 · 점의 자리 · 숫자의 자리에 쓴다 */
+  const pb=el.getBoundingClientRect(); el.classList.toggle("tight",pb.height>=2&&pb.height<AX_TIGHT);
+  let cb=$("axC0").getBoundingClientRect(); el.classList.toggle("narrow",cb.width>=2&&cb.width<AX_NARROW);
+  cb=$("axC0").getBoundingClientRect();
+  const sized=cb.width>=2&&cb.height>=2, CW=sized?cb.width:130, SH=sized?cb.height:130, bw=clamp(CW*0.3,14,44);
+  AX_SIZE=sized?[CW,SH]:null;
+  const ps=getComputedStyle($("axPlot")), padT=parseFloat(ps.paddingTop)||0, padB=parseFloat(ps.paddingBottom)||0, LH=$("axL0").offsetHeight||22;
+  const y0=zMode?axYz(0):1, minF=3/SH, aria=[]; let anyBand=false, anyEdge=false;
+  setText($("axZl"),zMode?L(fOnly?"axZeroF":"axZero"):""); axCss($("axZl"),"top",axPct(y0));
   list.forEach((a,k)=>{
-    /* 첫 녹음 전: 빈 칸 다섯을 그려 둔다. 적용된 기준이 있으면 그 자리(점 · 띠 · 점선)까지 — 듣기 시작하면 그 위에 값이 얹힌다 */
-    if(idle) a=Object.assign({},idle[a.key]||{},{key:a.key,value:null,valid:false,out:false,dots:[],n:1});
-    const key=a.key, lval=live?{v:S.live.valid[k]!==false&&fin(S.live.values[k])?+S.live.values[k]:null,z:S.live.valid[k]!==false&&fin(S.live.z[k])?+S.live.z[k]:null}:null;
-    /* 숫자 줄: 단위가 하나라도 있으면 가운데값(검정), 아직 없으면 지금 1초의 값(파랑 — 파란 줄과 같은 것) */
-    const early=lv&&!a.dots.length, val=early?(lval?lval.v:null):a.value, ok=early?true:a.valid!==false&&fin(val);
-    const vt=!any?(again?"–":""):!ok?(key==="wobble"&&!a.dots.some(d=>d.v!=null)?L("noTrack"):"–"):axFmt(key,val,a), tip=any?axTip(key,a,st,ok&&fin(val)?vt:"",kind):L("axName_"+key)+" — "+L("axTip_"+(key==="loud"?"loudAbs":key));
-    setHtml($("axN"+k),`<b>${esc(L("axName_"+key))}</b>${a.out&&!early?`<span class="outtag">${esc(outTag)}</span>`:""}`);
-    setText($("axS"+k),axSub(key,a,st));
-    const c=cmp&&cmp.axes&&cmp.axes[key]&&fin(cmp.axes[key].value)?+cmp.axes[key].value:null;
-    setHtml($("axP"+k),axSvg(a,{st,live:lval,hist:lv?S.liveHist[k]:null,cmp:c,cmpCol:cmp&&cmp.fault?"#c2570c":"#625f62",aria:L("axName_"+key)+" "+(vt||L("axNoteWait"))},g));
-    setText($("axV"+k),vt); setCls($("axV"+k),"axv"+(early&&ok&&fin(val)?" now":ok&&fin(val)?"":" dim"));
-    setText($("axR"+k),any||(st!=="s0"&&fin(a.center))?axRange(a,st):"");
-    for(const p of ["axN","axS","axP","axV","axR"]) setAttr($(p+k),"title",tip);
+    const key=a.key, hz=axHasZ(a), c=fin(a.center)?+a.center:null, sp=hz?+a.spread:null, lvk=lval(k), early=lv&&!a.dots.length;
+    const zOf=(val,z)=>fin(z)?+z:hz&&fin(val)?(+val-c)/sp:null;
+    const Y=zMode?(val,z)=>{ const q=zOf(val,z); return q==null?null:axYz(q); }:val=>fin(val)?axYm(key,val,a):null;
+    /* 띠 · 점선 · 가운데 줄 */
+    const band=zMode&&hasBand(a), eb=$("axB"+k); setHidden(eb,!band);
+    if(band){ anyBand=true; const e=3.5/SH; axCss(eb,"top",axPct(Math.max(0,Y(+a.band[1])-e))); axCss(eb,"bottom",axPct(Math.max(0,1-Y(+a.band[0])-e))); }
+    const eds=[], eY=[null,null];
+    [["axEl",0],["axEh",1]].forEach(p=>{ const e=Array.isArray(a.edge)?a.edge[p[1]]:null, on=zMode&&hz&&!fOnly&&fin(e), ee=$(p[0]+k); setHidden(ee,!on);
+      if(on){ anyEdge=true; eY[p[1]]=Math.round(Y(+e)*SH); axCss(ee,"top",eY[p[1]]+"px"); eds.push(axZtx((+e-c)/sp)+"σ ("+axFmt(key,e,a)+")"); } });
+    axCss($("axZ0"+k),"top",axPct(y0));
+    const ctr=!zMode&&c!=null, ec=$("axCt"+k); setHidden(ec,!ctr); if(ctr){ eY[1]=Math.round(Y(c)*SH); axCss(ec,"top",eY[1]+"px"); }      /* 숫자가 이 줄도 비켜 간다 */
+    /* 10초 단위마다의 점: 막대 왼쪽에 앞 절반, 오른쪽에 뒤 절반 — 들어온 순서로. 자리는 다 들었을 때의 개수로 나눠 두어 듣는 동안 밀리지 않는다 */
+    const n=Math.max(a.n||1,a.dots.length), nl=Math.ceil(n/2), nr=n-nl, small=n>24, rr=small?2.5:3.5, x0=CW*0.03+rr+2, x1=Math.max(x0,CW/2-bw/2-4-rr);
+    const px=i=>i<nl?(nl>1?x0+(x1-x0)*i/(nl-1):(x0+x1)/2):(nr>1?CW-x1+(x1-x0)*(i-nl)/(nr-1):CW-(x0+x1)/2);
+    axDots($("axD"+k),a.dots.map((d,i)=>{ const y=Y(d.v,d.z); return {x:axPct(px(i)/CW),y:y==null?"-99px":axPct(y),hollow:!d.ok,small}; }));
+    /* 막대: 쓸 수 있는 단위들의 가운데값. 첫 단위가 차기 전에는 지금 1초의 값(옅게) */
+    const bv=early?(lvk?lvk.v:null):(a.valid!==false&&fin(a.value)?+a.value:null), bz=!zMode?null:early?(lvk?zOf(lvk.v,lvk.z):null):(a.valid!==false?zOf(a.value,a.z):null);
+    let yb=zMode?(bz==null?null:axYz(bz)):(bv==null?null:axYm(key,bv,a));
+    const up=zMode?bz>=0:true, out=!!a.out&&!early&&yb!=null, eBar=$("axBar"+k), eLab=$("axL"+k);
+    if(yb!=null&&Math.abs(yb-y0)<minF) yb=up?y0-minF:y0+minF;
+    setCls(eBar,"axbar"+(yb==null?" off":"")+(up?"":" dn")+(early?" early":"")+(out?" out":""));
+    axCss(eBar,"top",axPct(yb==null?y0:Math.min(yb,y0))); axCss(eBar,"bottom",axPct(yb==null?1-y0:1-Math.max(yb,y0)));
+    /* 막대 끝의 숫자: z('+2.6σ') — 눈금만 있을 때는 잰 값. 칸 밖으로 나가지 않게 자리를 가둔다 */
+    /* 지금 소리 1초(첫 단위가 들어온 뒤) */
+    const yn=live&&!early&&lvk?Y(lvk.v,lvk.z):null, en=$("axNw"+k); setCls(en,"axnow"+(yn==null?" off":"")); if(yn!=null) axCss(en,"top",axPct(yn));
+    const eo=$("axO"+k); setHidden(eo,!out); setText(eo,L("outTag"));
+    setCls(eLab,"axlab"+(yb==null?" off":"")+(early?" early":"")+(out||!zMode?" big":""));
+    if(yb!=null){
+      setHtml($("axZ"+k),zMode?`${esc(axZtx(bz))}<i>σ</i>`:`${esc(axNum(key,bv,a))}<i>${esc(axUnit(key,a))}</i>`);
+      /* 막대 끝(지금 1초의 줄이 더 바깥이면 그 줄) 바로 바깥. 그 자리가 점선(눈금만 있을 때는 기준 가운데 줄)에 걸리면 그 너머로 넘긴다 */
+      const lh=eLab.offsetHeight||LH, gap=out?9:4, e=up?eY[1]:eY[0], tipY=(yn==null?yb:up?Math.min(yb,yn):Math.max(yb,yn))*SH; let ty=up?tipY-gap-lh:tipY+gap;
+      const hit=y=>e!=null&&y-2<e&&y+lh+2>e, lo=-padT, hi=SH+padB-lh;
+      if(hit(ty)) ty=up?e-4-lh:e+4;
+      if(zMode&&hit(clamp(ty,lo,hi))) ty=up?y0*SH+4:y0*SH-4-lh;      /* 점선 너머에 자리가 없으면(칸의 끝) 가운데 실선 건너편에 */
+      axCss(eLab,"transform",`translate(-50%,${clamp(ty,lo,hi).toFixed(1)}px)`);
+    }
+    /* 견주는 녹음 */
+    const cv=cmp&&cmp.axes&&cmp.axes[key]&&fin(cmp.axes[key].value)?+cmp.axes[key].value:null, yc=cv!=null?Y(cv,null):null, em=$("axCm"+k);
+    setHidden(em,yc==null); setCls(em,"axcmp"+(cmp&&cmp.fault?" f":"")); if(yc!=null) axCss(em,"top",axPct(yc));
+    /* 그림 아래: 이름 + 잰 값(단위째). 눈금만 있을 때는 막대 끝의 숫자가 곧 잰 값이라 비워 둔다 */
+    const ok=bv!=null, vt=!any?(again?"–":""):!ok?(early&&!lvk?"":key==="wobble"&&!a.dots.some(d=>d.v!=null)&&!early?L("noTrack"):"–"):axFmt(key,bv,a);
+    setHtml($("axNm"+k),`<i class="axsw"></i><span>${esc(L("axName_"+key))}</span>`);
+    setText($("axV"+k),zMode?(vt||"\u00a0"):ok?"":vt); setCls($("axV"+k),"axv"+(early?" early":""));
+    /* 마우스를 올리면: 무엇을 재는지 · 기준(가운데 · 퍼짐 · 개수) · 이 모터(잰 값 · z) · 선 · σ 읽는 법 */
+    const what=key!=="loud"?L("axTip_"+key):(a.aux&&a.aux.mode==="dbfs")||st==="s0"?L("axTip_loudAbs"):L(fOnly?"axTip_loudF":"axTip_loud");
+    const tip=[L("axName_"+key)+" — "+what,axSub(key,a,st)], nref=(a.ref||[]).filter(fin).length, zt=zMode&&bz!=null?axZtx(bz)+"σ":"";
+    if(c!=null) tip.push(L(fOnly?"axTipRefF":"axTipRef")(axFmt(key,c,a),hz?nf(sp,axDec(key)+1)+" "+axUnit(key,a):"",nref?L(fOnly?"axTipN_f":oneRef(st)?"axTipN_b":"axTipN_m")(nref):""));
+    if(ok) tip.push(L(v?"axTipMix":early?"axTipNow":"axTipMe")(axFmt(key,bv,a),zt));
+    if(eds.length) tip.push(L("axTipLine")(eds.join(" · ")));
+    if(zMode) tip.push(L("axTipSigma"));
+    const tt=tip.join("\n"); setAttr($("axC"+k),"title",tt); setAttr($("axN"+k),"title",tt);
+    aria.push(L("axName_"+key)+" "+(ok?axFmt(key,bv,a):"–")+(zt?" "+zt:"")+(out?" "+L("outTag"):""));
   });
-  /* 범례 — 맨 앞은 읽는 법 한 줄(가운데 실선 · 위아래 · 막대 길이에 단위가 없다는 것 · 아래 숫자가 잰 값이라는 것), 그 뒤는 표식 */
-  let leg="";
-  if(any||again){      /* 다시 계산하는 동안에도 같은 범례를 둔다 — 줄 수가 바뀌어 그림이 움직이지 않게 */
-    const it=[`<span class="how">${kind==="self"?MK.med:MK.zero}${esc(L("lgHow_"+kind))}</span>`];
-    if(kind!=="self") it.push(legItem(MK.bar,L(v?"lgBarMix":"lgBar")));
-    it.push(legItem(MK.wdot,L("lgWdot")));
-    if(list.some(a=>a.dots.some(d=>!d.ok))) it.push(legItem(MK.skip,L("lgSkip")));
-    if(kind==="bar"){ it.push(refDots(),legItem(MK.band,L("lgBand")),legItem(MK.margin,L("lgMargin")(outTag))); }
-    else if(kind==="faults"){ it.push(legItem(MK.fdot,L("lgRefF"))); if(banded) it.push(legItem(MK.fband,L("lgBandF"))); }
-    else if(st==="diff"){ it.push(refDots()); if(banded) it.push(legItem(MK.band,L("lgBand"))); }
-    if(lv) it.push(legItem(MK.now,L("lgNow")));
-    if(cmp) it.push(legItem(cmp.fault?MK.ovf:MK.ov,L("lgCmp")(cmp.label)));
-    leg=it.join("");
-  }else if(AXES.some(x=>idle[x]&&fin(idle[x].center)))       /* 첫 녹음 전, 기준의 자리만 보일 때 */
-    leg=(kind==="bar"?[refDots(),legItem(MK.band,L("lgBand")),legItem(MK.margin,L("lgMargin")(outTag))]
-        :kind==="faults"?[legItem(MK.fdot,L("lgRefF"))].concat(banded?[legItem(MK.fband,L("lgBandF"))]:[]):[refDots()].concat(banded?[legItem(MK.band,L("lgBand"))]:[])).join("");
-  setHtml($("axLeg"),leg);
+  setAttr($("axChart"),"aria-label",L("axHead")+": "+aria.join(", "));
+  /* 범례 한 줄: 표식 + 한두 낱말. 설명은 마우스를 올리면 */
+  const li=(mk,tx,tip)=>`<span title="${esc(tip)}">${mk}<span>${esc(tx)}</span></span>`, it=[];
+  if(any) it.push(li(MK.axBar,L(v?"lgBarMix":"lgBar"),L("lgBarTip")));
+  if(anyBand) it.push(li(MK.axBand,L("lgBand_"+st),L("lgBandTip")));
+  if(anyEdge) it.push(li(MK.axLine,L("lgLine"),L("lgLineTip")));
+  if(!zMode&&anyCtr) it.push(li(MK.axCtr,L(fOnly?"lgCtrF":"lgCtr"),L(fOnly?"lgCtrTipF":"lgCtrTip")));
+  if(nw) it.push(li(MK.axDot,L("lgWdot"),L("lgWdotTip")));
+  if(lv&&nw) it.push(li(MK.axNow,L("lgNow"),L("lgNowTip")));
+  if(cmp) it.push(li(cmp.fault?MK.axCmpF:MK.axCmp,L("lgCmp")(cmp.label),L("lgCmpTip")));
+  setHtml($("axLeg"),it.join(""));
   watchAxes();
 }
-/* 칸 크기(다섯 칸이 같은 줄 · 같은 폭)를 재서 그 크기로 그린다 — 화면 크기에 따라 칸이 바뀌어도 점이 찌그러지지 않는다.
-   칸 크기가 바뀌면(창 크기 · 옆 카드의 글자 줄 수) 다시 그린다. 그림은 칸 안에 절대 위치라 칸 크기를 바꾸지 않는다. */
+/* 칸 크기가 바뀌면(창 크기 · 옆 카드의 줄 수) 다시 그린다 — 막대와 띠는 칸에 대한 비율(%)이라 그대로 따라오고, 점의 자리 · 숫자의
+   자리 · 가장 작은 막대 높이만 px 로 다시 센다. */
 let AX_SIZE=null, AX_RO=null, AX_PEND=false;
-function axGeomOf(){
-  const p=$("axP0"), b=p?p.getBoundingClientRect():null, ok=b&&b.width>=2&&b.height>=2;
-  AX_SIZE=ok?[b.width,b.height]:null;
-  return axGeom(ok?b.width:120,ok?b.height:100);
-}
 function watchAxes(){
   if(AX_RO||typeof ResizeObserver==="undefined") return;
   AX_RO=new ResizeObserver(()=>{
     if(AX_PEND) return; AX_PEND=true;
     requestAnimationFrame(()=>{ AX_PEND=false;
-      const p=$("axP0"); if(!p) return; const b=p.getBoundingClientRect(); if(b.width<2||b.height<2) return;
+      const p=$("axC0"); if(!p) return; const b=p.getBoundingClientRect(); if(b.width<2||b.height<2) return;
       if(AX_SIZE&&Math.abs(b.width-AX_SIZE[0])<1.5&&Math.abs(b.height-AX_SIZE[1])<1.5) return;
       try{ renderAxes(demoState()); }catch(e){ console.error("[page] axes redraw failed",e); }
     });
   });
-  AX_RO.observe($("axPanel"));
+  AX_RO.observe($("axPanel")); AX_RO.observe($("axC0"));
 }
 
 /* ── 스펙트로그램 카드 ─────────────────────────────────────── */
@@ -416,7 +420,7 @@ function renderSpecCard(st){
     const band=fmtBand(box.f_lo,box.f_hi);
     /* 상자의 dB 는 늘 그 상자에서 잰 차이(box.mean_db)다 — 섞은 소리를 골라도. 키운 양(+3 dB)은 키운 대역(3–7 kHz)의 것이라
        오른쪽 주파수 눈금에 따로 표시한다(아래 fAxis 의 막대) */
-    setText(sl,L(oneRef(st)?"boxDiffB":"boxDiff")(band,sg(box.mean_db,1)+" dB"));
+    setText(sl,L("boxDiff")(band,sg(box.mean_db,1)+" dB")); setAttr(sl,"title",L(oneRef(st)?"boxTipB":"boxTip"));
     /* 글자 상자는 스펙트로그램 안에만 둔다. 가로: 상자 가운데에 맞추되 자기 폭의 그만큼을 왼쪽으로 당겨 양 끝을 넘지 않게.
        세로: 상자 아래(또는 위)에 놓되 끝에서 28px 안쪽까지만. */
     const below=bf.y1<0.8, X=((bf.x0+bf.x1)*50).toFixed(1);
@@ -427,32 +431,38 @@ function renderSpecCard(st){
   setHidden(sb,!bf); setHidden(sl,!bf);
   /* 탭 데이터 상태 문구. '차이만' 에 칠한 칸이 하나도 없으면 빈 격자만 남아 고장처럼 보인다 — 그림 안에 '3 dB 넘게 다른 칸이 없다' 를
      또렷이 적는다(이 지도가 아는 것은 거기까지다: 더 작은 차이로 판정이 '다르다' 일 수 있다). 차이 지도 자체가 없을 때는 그 사실을. */
-  const sm=$("specMsg"); let msg="", say="";
-  if(!lv&&!r) msg=L("specEmpty");
+  /* 그림 안의 글은 키워드만('3 dB 넘는 차이 없음' · '판정 보류 · 소리 잘림') — 풀어 쓴 까닭은 그 글에 올리면 뜬다(mtip) */
+  const sm=$("specMsg"); let msg="", say="", mtip="";
+  if(!lv&&!r) msg=L("recNone");
   else if(tab==="b"||tab==="c"){ const id=tabSrcId(st,tab); if(!(S.cmp&&S.cmp.id===id&&S.cmp.data)) msg=S.cmp&&S.cmp.err?L("recGone"):L("loading"); }
   else if(tab==="d"){ const d=curDiff();
     if(!d||!(d.rows|0)||!(d.cols|0)) msg=L("noDiff");
     else if(!diffCount(d)){ const k=v?null:verdictNow(), M=nf(diffMargin(),0), held=!v&&heldNow(); say=!held&&(k==="in"||k==="none")?"check":"info";
-      msg=mh?L("diffNoneMix")(mh):k==="hold"?L("diffNoneHold"):held?L("diffNoneUse"):k==="out"?L("diffNoneOut")(M):L(oneRef(st)?"diffNoneB":"diffNone")(M); } }
+      msg=mh?L("diffHoldK")(mh):k==="hold"?L("tagHold"):held?L("diffHoldK")(L("flag_few")):L("diffNoneK")(M);
+      mtip=mh?L("diffNoneMix")(mh):k==="hold"?L("diffNoneHold"):held?L("diffNoneUse"):k==="out"?L("diffNoneOut")(M):L(oneRef(st)?"diffNoneB":"diffNone")(M); } }
   setCls(sm,"smsg"+(say?" say":tab==="d"?" dark":""));
   setHtml(sm,say?`<span>${ICON[say]}<span>${esc(msg)}</span></span>`:esc(msg));
   setHidden(sm,!msg);
   $("spec").parentElement.classList.toggle("paper",tab==="d"&&diffGrid());      /* 차이 지도는 흰 바탕 — 둥근 모서리에 스펙트로그램의 짙은 바탕이 비치지 않게 */
-  setText($("specCap"),specCaption(st,lv));
   /* 가로 · 세로의 숫자는 지금 보이는 녹음의 것이다 — 견주는 녹음은 길이가 다르다(한 대 기준 60초와 방금 들은 30초) */
   const dd=dispOf(), other=tab==="b"||tab==="c", sd=lv||tab==="d"?null:shownDisp(st), flo=sd&&sd.f_lo||dd.f_lo||50, fhi=sd&&sd.f_hi||dd.f_hi||12000;
   const dur=lv||!r||!r.rec?nf(spanS(),0):!other?nf(r.rec.dur_s,0):sd?nf(fin(sd.dur_s)?sd.dur_s:(sd.cols|0)*(sd.hop_s||0.01),0):null;
+  /* 카드 머리 오른쪽: (견주는 녹음이면 그 이름 · 길이) · (차이 지도면 다른 칸 수) · 색 범례. 가로 · 세로가 무엇인지와 그림 설명은
+     그림에 올리면 뜬다(title) */
+  let axTx="";
   if(tab==="d"){
-    const d=curDiff();
-    /* 다른 칸 수를 맨 앞에 — 좁은 창에서는 이 줄이 한 줄로 잘리는데(.foot), 그때 뒤쪽(격자 설명)이 잘리고 개수는 남는다 */
-    setText($("specAxis"),d?((v?!mh:!heldNow())?L("axDiffN")(diffCount(d),nf(diffMargin(),0))+" · ":"")+L("axDiff")(d.cols|0,d.rows|0,ns(ANA().win_s)):"");
+    const d=curDiff(), cnt=d&&(v?!mh:!heldNow())?L("axDiffN")(diffCount(d)):"";
+    setText($("specAxis"),cnt); axTx=d?(cnt?L("axDiffTip")(diffCount(d),nf(diffMargin(),0))+" · ":"")+L("axDiff")(d.cols|0,d.rows|0,ns(ANA().win_s)):"";
     setHtml($("specLegend"),`<span class="leg"><span class="sw" style="background:#2f5d8a"></span>${esc(L("lgLess"))}`+
       `<span class="sw" style="background:#efedee"></span>${esc(L("lgWithin")(nf(diffMargin(),0)))}<span class="sw" style="background:#b24a05"></span>${esc(L("lgMore"))}</span>`);
   }else{
-    setText($("specAxis"),dur==null?"":L("axSpec")(dur,fmtHz(flo),fmtHz(fhi)));
+    setText($("specAxis"),""); axTx=dur==null?"":L("axSpec")(dur,fmtHz(flo),fmtHz(fhi));
     setHtml($("specLegend"),`<span class="leg">${esc(L("weak"))}<span class="grad"></span>${esc(L("strong"))}</span>`);
   }
-  setText($("specMeta"),dur==null?"":other?L("specMetaRec")(labelOf(tabSrcId(st,tab)),dur):L("specMeta")(dur));
+  setAttr($("specAxis"),"title",axTx); setAttr($("specLegend"),"title",tab==="d"?L("lgDiffTip")(nf(diffMargin(),0)):"");
+  setAttr($("specPlot"),"title",[mtip||specCaption(st,lv),axTx].filter(Boolean).join("\n"));
+  setHtml($("specMeta"),dur!=null&&other?`<b>${esc(L("specMetaRec")(labelOf(tabSrcId(st,tab)),dur))}</b>`:"");
+  setAttr($("specMeta"),"title",dur==null?"":other?"":L("specMeta")(dur));
   /* 오른쪽 주파수 눈금 (파형 칸과 폭을 맞추느라 생긴 오른쪽 자리를 쓴다). 5k · 1k · 200 은 보조 눈금 — 스펙트로그램이
      낮게 그려지는 화면에서는 CSS 가 빼서 글자끼리 겹치지 않게 한다(index.html .fax). 차이 지도는 아래 시각 줄만큼 짧다(tb) */
   const lf=f=>Math.log(f/flo)/Math.log(fhi/flo), MINOR={5000:1,1000:1,200:1};
@@ -600,9 +610,9 @@ function drawDiff(g,w,h){
 }
 
 /* ── 판정 줄 ────────────────────────────────────────────────
-   판정은 점수 하나로 한다. 무엇과 견줬는지는 카드 머리(mapSub)에, 점수의 숫자는 바로 아래 띠의 머리에 있고, 여기는
-   말로 된 판정(같다 · 다르다 / 범위 안 · 밖) · 그 뜻 한 문장 · 근거 두 조각(소리 지문 · 대역)이다. 겹치지 않는 10초가 둘 모이기
-   전(20초 전)에는 '잠정' 으로 옅게 그린다. */
+   판정은 점수 하나로 한다. 이 줄이 화면의 주인공이다: 판정 낱말(같다 · 다르다 / 범위 안 · 밖)을 가장 큰 글자로, 그 옆에 점수와 지금 선,
+   아래에 키워드 칩(밖인 축 · 근거 두 조각 · 알림). 문장은 화면에 두지 않는다 — 뜻을 푸는 말은 판정 낱말과 칩에 올리면 뜬다(title).
+   겹치지 않는 10초가 둘 모이기 전(20초 전)에는 '잠정' 칩과 함께 옅게 그린다. */
 function vNow(){
   if(liveView()){ if(S.purpose!=="inspect") return null; const w=lastWin(), t=w&&w.take; return t?Object.assign({live:true,provisional:w.provisional!==false},t):null; }
   const r=S.result; return r&&r.verdict?r.verdict:null;
@@ -631,47 +641,62 @@ function ladderStart(){
 /* 근거 두 조각: 부분(소리 지문 · 대역)마다 '기준에서 가장 벗어난 것의 몇 배인가'(엔진 r_emb · r_band) — 점수와 같은 뜻이다.
    둘 다 1 아래인데 점수가 1을 넘으면 한쪽이 튄 것이 아니라 둘이 함께 조금씩 벗어난 것이다 — 한쪽을 짚지 않고 그렇게 적는다. */
 const bothMild=v=>!!v&&fin(v.r_emb)&&fin(v.r_band)&&+v.r_emb<1&&+v.r_band<1&&fin(v.r)&&+v.r>1;
-function evidenceTx(v,plain){
-  if(!v) return "";
-  const e=v.r_emb, b=v.r_band, x=q=>+q>R_TEN?L("over10"):L("times")(scoreTx(q)), it=[], mild=bothMild(v);
+/* [이름, '×3.4', 더 큰 쪽인가] 들 */
+function evidenceParts(v){
+  if(!v) return [];
+  const e=v.r_emb, b=v.r_band, x=q=>+q>R_TEN?L("xOver10"):L("xTimes")(scoreTx(q)), it=[], mild=bothMild(v);
   if(fin(e)) it.push([L("evEmb"),x(e),!mild&&fin(b)&&+e>=+b]); if(fin(b)) it.push([L("evBand"),x(b),!mild&&(!fin(e)||+b>+e)]);
-  return it.map(([n,t,big])=>plain?n+" "+t:`<span>${esc(n)} ${big?`<b>${esc(t)}</b>`:esc(t)}</span>`).join(plain?" · ":"");
+  return it;
 }
+const evidenceTx=v=>evidenceParts(v).map(([n,t])=>n+" "+t).join(" · ");      /* 점수 띠의 점에 올리면 뜨는 글 */
 /* 점선 밖인 축의 이름(문장용) — 튀는 음은 몇 Hz 인지 알면 같이 적는다 */
 function axesOutNames(list){
   return list.filter(a=>a.out).map(a=>a.key==="tone"?L("axSent_tone")(a.aux&&fin(a.aux.hz)?fmtHz(a.aux.hz):""):L("axName_"+a.key));
 }
+/* 밖인 축의 칩: 축 색의 네모 + 이름 + '밖'(색만으로 알리지 않는다). 튀는 음은 몇 Hz 인지 알면 같이.
+   줄이 모자랄 때 쓰는 묶음 칩('3축 밖' + 색 네모들)도 같이 만든다 — 어느 쪽을 보일지는 fitChips 가 잰 뒤에 정한다 */
+function axesOutChips(list,tip){
+  const o=list.filter(a=>a.out), t=tip?` title="${esc(tip)}"`:""; if(!o.length) return [];
+  return o.map(a=>`<span class="kchip b axc"${t}><i style="background:var(--ax-${a.key})"></i>`+
+    `${esc(L("axName_"+a.key))}${a.key==="tone"&&a.aux&&fin(a.aux.hz)?`<span class="hz"> ${esc(fmtHz(a.aux.hz))}</span>`:""}<em>${esc(L("outK"))}</em></span>`)
+    .concat(`<span class="kchip b axall"${t}>${o.map(a=>`<i style="background:var(--ax-${a.key})"></i>`).join("")}${esc(L("axesOutN")(o.length))}</span>`);
+}
 function joinAnd(n){ if(n.length===1) return n[0]; if(LANG!=="ko") return n.length===2?n[0]+" and "+n[1]:n.slice(0,-1).join(", ")+" and "+n[n.length-1]; if(n.length===2) return n[0]+josa(n[0],"과","와")+" "+n[1]; return n.join(" · "); }
+const holdK=v=>L("flag_"+(STR.ko["flag_"+v.hold]!==undefined?v.hold:"error"));      /* 보류한 까닭 — 칩에 쓰는 짧은 말(세 낱말 안쪽) */
 function renderStrip(st){
   const r=S.result, el=$("vStrip"), lv=liveView(), v=vNow(), mx=curVariant(), list=axesView(st);
-  let cls="vstrip", h="";
-  const tag=(c,t,ic)=>`<span class="tag${c?" "+c:""}">${ic||""}${esc(t)}</span>`, sent=t=>`<p class="sent">${esc(t)}</p>`;
-  const why=v&&v.hold&&!isRefState(st)?`<span class="sent w">${ICON.warn}<span>${esc(holdTx(v))}</span></span>`:"";      /* 판정이 없는 상태에서도 못 쓰는 녹음이면 그 까닭을 */
-  const cta=k=>`<button class="cta" data-act="openSetup">${esc(L(k))}${ICON.arrow}</button>`;
-  const note=(c,ic,t)=>`<div class="nrow ${c}"><i>${ic}</i><span>${esc(t)}</span></div>`;
-  if(lv&&S.purpose!=="inspect"){ h=`<div class="vrow">${tag("wait",L("tagSetupRec"))}</div>${sent(L("sentSetupRec"))}`; }
-  else if(st==="s0") h=`<div class="vrow one">${tag("lock",L("tagS0"),ICON.lock)}${why||`<span class="sent">${esc(L("sentS0")(nf(TK().ref_s,0)))}</span>`}${cta("ctaOpen")}</div>`;
+  let cls="vstrip", main="", chips=[];
+  const tt=t=>t?` title="${esc(t)}"`:"";
+  const hero=(c,t,tip,ic)=>`<span class="hero${c?" "+c:""}"${tt(tip)}>${ic||""}${esc(t)}</span>`;
+  const kc=(c,t,tip,ic)=>`<span class="kchip${c?" "+c:""}"${tt(tip)}>${ic||""}${esc(t)}</span>`;
+  const cta=`<button class="cta" data-act="openSetup">${esc(L("ctaOpen"))}${ICON.arrow}</button>`;
+  /* 판정이 없는 상태에서도 못 쓰는 녹음이면 그 까닭을 칩으로 */
+  const why=v&&v.hold&&!isRefState(st)?kc("warn",holdK(v),holdTx(v),ICON.warn):"";
+  if(lv&&S.purpose!=="inspect") main=hero("",L("tagSetupRec"),L("sentSetupRec"));
+  else if(st==="s0"){ main=hero("",L("tagS0"),L("sentS0")(nf(TK().ref_s,0)))+cta; if(why) chips.push(why); }
   else if(st==="diff"){ const one=nMotor()===1;
-    h=`<div class="vrow one">${tag("tryin",L("tagDiff"))}${why||`<span class="sent">${esc(one?L("sentDiffOne")(ns(nBlock()*ANA().win_s),nf(TK().ref_s,0)):L("sentDiff")(nMotor()))}</span>`}${cta("ctaMore")}</div>`; }
+    main=hero("",L("tagDiff"),one?L("sentDiffOne")(ns(nBlock()*ANA().win_s),nf(TK().ref_s,0)):L("sentDiff")(nMotor()))+cta; if(why) chips.push(why); }
   else if(st==="faults"){
     const mp=curMap(st), pr=mp&&mp.pairs, n=mp?(mp.points||[]).length+(mp.self&&fin(mp.self.x)?1:0):nSample(), two=pr&&pairOk(pr.near)&&pairOk(pr.far)&&!samePair(pr);
-    h=`<div class="vrow one">${tag("lock",L("tagLock"),ICON.lock)}${why||`<span class="sent">${esc(L("sentFaults")(n)+(two?" "+L("sentPairs")(labelOf(pr.near[0]),labelOf(pr.near[1]),labelOf(pr.far[0]),labelOf(pr.far[1])):""))}</span>`}${cta("ctaNormals")}</div>`;
+    main=hero("",L("tagLock"),L("sentFaults")(n)+(two?" "+L("sentPairs")(labelOf(pr.near[0]),labelOf(pr.near[1]),labelOf(pr.far[0]),labelOf(pr.far[1])):""),ICON.lock)+cta; if(why) chips.push(why);
   }else{
-    cls+=" v"; const W={base:["tagSame","tagDiffer"],range:["tagIn","tagOut"]}[st]||["tagIn","tagOut"], k=verdictNow(), prov=!!(v&&v.provisional), two=ns(2*ANA().win_s);
+    const W={base:["tagSame","tagDiffer"],range:["tagIn","tagOut"]}[st]||["tagIn","tagOut"], k=verdictNow(), prov=!!(v&&v.provisional), two=ns(2*ANA().win_s);
     if(mx){
       const inn=varIn(mx,S.dial.pos), {out:was,only}=ladderStart(), db=sg(mx.db,0)+" dB", lab=r.rec.label;
-      h=`<div class="vrow">${inn===null?tag("hold",L("tagHold"),ICON.warn):tag(inn?"tryin":"tryout",L(W[inn?0:1]))}<span class="chip try">${esc(L("chipMix")(db))}</span>${scoreHtml(mx.r,inn,mx)}</div>`+
-        sent(inn===null?L("sentTryHold")(lab,db,mixHold(mx)||L("flag_error")):(only?L("tryOnly"):"")+L(inn?(was?"sentTryBack":"sentTryIn"):was?"sentTryStill":"sentTryOut")(lab,db))+evRow(mx);
-    }else if(!lv&&r&&r.pending) h=`<div class="vrow">${tag("wait",L("tagAgain"),ICON.spinSm)}</div>${sent(L("sentAgain"))}`;
-    else if(lv&&S.again) h=`<div class="vrow">${tag("wait",L("tagAgain"),ICON.spinSm)}</div>${sent(L("sentAgainLive"))}`;
-    else if(!v){
-      h=`<div class="vrow">${tag("wait",lv?L("tagListen"):L("tagWait"))}${scoreHtml(null)}</div>${sent(lv?L("sentWaitLive")(ns(ANA().win_s),two):L("sentWait")(fileDev()))}`;
-    }else if(k==="hold"){
-      h=`<div class="vrow">${tag("hold",L("tagHold"),ICON.warn)}</div>${sent(holdTx(v))}`;
-    }else if(k==="in"||k==="out"){
+      const s=inn===null?L("sentTryHold")(lab,db,mixHold(mx)||L("flag_error")):(only?L("tryOnly"):"")+L(inn?(was?"sentTryBack":"sentTryIn"):was?"sentTryStill":"sentTryOut")(lab,db);
+      cls+=" try";
+      main=(inn===null?hero("hold",L("tagHold"),s):hero(inn?"in":"out",L(W[inn?0:1]),s))+scoreHtml(mx.r,inn);
+      chips.push(kc("try",L("chipMix")(db),s,ICON.try));
+      if(inn===null) chips.push(kc("warn",mixHold(mx)||L("flag_error"),s,ICON.warn));
+      chips.push(...evChips(mx));
+    }else if(!lv&&r&&r.pending) main=hero("",L("tagAgain"),L("sentAgain"))+scoreHtml(null);
+    else if(lv&&S.again) main=hero("",L("tagAgain"),L("sentAgainLive"))+scoreHtml(null);
+    else if(!v) main=hero("",lv?L("tagListen"):L("tagWait"),lv?L("sentWaitLive")(ns(ANA().win_s),two):L("sentWait")(fileDev()))+scoreHtml(null);
+    else if(k==="hold"){ cls+=" hold"; main=hero("hold",L("tagHold"),holdTx(v)); chips.push(kc("warn",holdK(v),holdTx(v),ICON.warn)); }
+    else if(k==="in"||k==="out"){
       const out=k==="out", names=axesOutNames(list), rr=fin(v.r)?+v.r:null;
-      if(out) cls+=" out"; if(prov) cls+=" prov";
-      const chip=prov?`<span class="chip prov" title="${esc(L("provTip")(two))}">${esc(L("chipProv"))}</span>`:lv?`<span class="chip live"><i></i>${esc(L("chipSoFar"))}</span>`:"";
+      cls+=out?" out":" in"; if(prov) cls+=" prov";
+      /* 뜻을 푸는 문장(판정 낱말에 올리면 뜬다) */
       let s;
       if(prov) s=lv?L("sentProv")(two):L("sentProvEnd");
       else if(v.unit_based) s=L("sentUnit")(r.rec.label);
@@ -680,13 +705,41 @@ function renderStrip(st){
       /* 반올림한 숫자가 선과 같아 보이는 '밖' 은 그 사실을 말로 적는다 */
       if(out&&!prov&&!v.unit_based&&rr!=null&&scoreTx(rr)===nf(marginOf(S.dial.pos),2)) s+=" "+L("sentJust");
       if(out&&!prov) s+=" "+(names.length?L("sentAxes")(joinAnd(names)):L("sentNoAxis"));
-      h=`<div class="vrow">${tag(prov?(out?"tryout":"tryin"):(out?"out":""),L(W[out?1:0]))}${chip}${scoreHtml(rr,!out)}</div>${sent(s)}${evRow(v)}`;
-      if(!out&&names.length) h+=note("",ICON.info,L("noteAxis")(joinAnd(names)));
-    }else h=`<div class="vrow">${tag("wait",L("tagWait"))}</div>${sent(L("sentWait")(fileDev()))}`;
+      const axTip=names.length?(out?L("sentAxes")(joinAnd(names)):L("noteAxis")(joinAnd(names))):"";
+      main=hero(out?"out":"in",L(W[out?1:0]),s)+scoreHtml(rr,!out);
+      if(prov) chips.push(kc("prov",L("chipProv"),L("provTip")(two)));
+      else if(lv) chips.push(kc("live",L("chipSoFar")));
+      if(v.unit_based) chips.push(kc("",L("chipUnit"),L("sentUnit")(r.rec.label)));
+      chips.push(...axesOutChips(list,axTip),...evChips(v));
+    }else main=hero("",L("tagWait"),L("sentWait")(fileDev()))+scoreHtml(null);
+    if(S.dial.example!==false) chips.push(kc("ex",L("exChipDial"),L("exTitle")));
   }
   /* 셋업을 바꿨는데 보고 있는 결과가 바뀌기 전 기준으로 잰 것이면 그 사실을 적는다(대개는 서버가 새 기준으로 다시 재서 보낸다) */
-  if(!lv&&r&&r.state&&S.setup&&(r.state!==appliedState()||(r.applied_rev!=null&&S.appliedRev>=0&&r.applied_rev!==S.appliedRev))&&!busyKind()) h+=`<div class="note">${esc(L("staleRef"))}</div>`;
-  setCls(el,cls); setHtml(el,h);
+  if(!lv&&r&&r.state&&S.setup&&(r.state!==appliedState()||(r.applied_rev!=null&&S.appliedRev>=0&&r.applied_rev!==S.appliedRev))&&!busyKind()) chips.unshift(kc("warn",L("chipStale"),L("staleRef"),ICON.warn));
+  setCls(el,cls); setHtml(el,`<div class="vmain">${main}</div><div class="vchips">${chips.join("")}</div>`);
+  fitHero(); watchHero();
+}
+/* 판정 낱말이 줄보다 길면(영어 · 좁은 창) 들어가는 만큼만 줄인다 — 낱말을 자르거나 점수를 밀어내지 않는다 */
+function fitHero(){
+  const el=$("vStrip"), h=el&&el.querySelector(".hero"); if(!h) return;
+  h.style.removeProperty("--hk");
+  const need=h.scrollWidth, have=h.clientWidth;
+  if(have>40&&need>have+0.5) h.style.setProperty("--hk",Math.max(0.45,have/need*0.985).toFixed(3));
+  fitChips();
+}
+/* 칩 줄이 넘치면 덜 중요한 것부터 접는다 — 숫자가 든 칩이 '…' 로 잘리지 않게:
+   k1 = 튀는 음의 Hz 를 뺀다 · k2 = 축 칩들을 '3축 밖' 하나로 묶는다 · k3 = '예시 기준' 을 뺀다(선 옆에 같은 칩이 있다) · k4 = 그래도 넘치면 줄인다 */
+function fitChips(){
+  const el=$("vStrip"), c=el&&el.querySelector(".vchips"); if(!c) return;
+  c.className="vchips";
+  for(const k of ["k1","k2","k3","k4"]){ if(c.clientWidth<40||c.scrollWidth<=c.clientWidth+0.5) break; c.classList.add(k); }
+}
+let HERO_RO=null;
+function watchHero(){
+  if(HERO_RO||typeof ResizeObserver==="undefined") return;
+  const el=$("vStrip"); if(!el) return; let w0=0;
+  HERO_RO=new ResizeObserver(()=>{ const w=el.clientWidth; if(Math.abs(w-w0)<1) return; w0=w; requestAnimationFrame(fitHero); });
+  HERO_RO.observe(el);
 }
 /* 두 수가 무엇 대비인가. 부분마다 기준 단위들의 그 부분 값 중 가장 큰 것으로 나눈 것인데, 기준이 그쪽으로 아주 고르면 엔진이 미리 정한
    가장 작은 폭으로 나눈다 — 어느 쪽인지는 엔진이 부분마다 적어 준다(fixed {emb, band}). 반환 = 폭으로 나눈 부분의 이름들, 화면에 적힌
@@ -695,10 +748,12 @@ function evFixed(v){
   const p=[["evEmb","emb"],["evBand","band"]].filter(([,q])=>fin(v["r_"+q])), f=p.filter(([,q])=>v.fixed&&v.fixed[q]===true);
   return {names:f.map(([k])=>L(k)),all:f.length>0&&f.length===p.length};
 }
-function evRow(v){
-  const t=evidenceTx(v); if(!t) return "";
+/* 근거 칩 둘: '소리 지문 ×10+' · '대역 ×3.4' — 더 큰 쪽이 굵다. 무엇 대비인지와 두 낱말의 뜻은 올리면 뜬다 */
+function evChips(v){
+  const it=evidenceParts(v); if(!it.length) return [];
   const fx=evFixed(v), part=fx.all?"":fx.names.join(" · "), cap=bothMild(v)?L("evBoth"):fx.all?L("evCap_fix"):part?L("evCap_mix")(part):L("evCap");
-  return `<div class="ev" title="${esc(L("evTip")(fx.all,part))}"><span class="k">${esc(L("evK"))}</span>${t}<span class="c">${esc(cap)}</span></div>`;
+  const tip=esc(cap+"\n"+L("evTip")(fx.all,part));
+  return it.map(([n,t,big])=>`<span class="kchip${big?" b":""}" title="${tip}">${esc(n)} ${esc(t)}</span>`);
 }
 
 /* ── 결과 메시지 ───────────────────────────────────────────── */

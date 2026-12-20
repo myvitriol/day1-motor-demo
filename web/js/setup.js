@@ -38,12 +38,14 @@ H.setup=function(m){ if(!acceptSetup(m,false)) return; dropStaleResult(); render
 const memoOf=x=>String(x.memo||"").trim();
 /* 이 카드(role)의 녹음이 지금 돌고 있는가: "listening" · "finishing" · null */
 function capFor(role){ return liveView()&&S.purpose===role?S.phase:null; }
-function busyText(role){
+/* 세 조각: 하는 일('녹음 중' · '정리 중…') · 지난 초(큰 숫자) · 끝나는 초 */
+function busyParts(role){
   const ph=capFor(role); if(!ph) return null;
-  if(ph==="finishing") return L("busyAna");
+  if(ph==="finishing") return [L("busyAna"),"",""];
   const tk=takeNow();
-  return L("busyCap")(nf(tk&&fin(tk.t_s)?tk.t_s:0,1),nf(tk&&fin(tk.target_s)?tk.target_s:targetOf(role),0));
+  return [L("busyRec"),nf(tk&&fin(tk.t_s)?tk.t_s:0,1),L("busyOf")(nf(tk&&fin(tk.target_s)?tk.target_s:targetOf(role),0))];
 }
+function busyText(role){ const p=busyParts(role); return p?p.join(" ").trim():null; }
 /* 지금 셋업 동작을 걸 수 없는 까닭(없으면 null): 셋업 작업이 돌고 있다 · 다른 녹음이 끝나지 않았다 */
 function setupWhy(){
   const bk=busyKind(); if(bk) return L("whyBusy")(busyTx(bk));
@@ -52,25 +54,31 @@ function setupWhy(){
 const whyAttr=why=>why?` aria-disabled="true" data-why="${esc(why)}"`:"";
 /* 녹음 단추 — 입력이 마이크일 때만. 이 카드가 녹음 중이면 진행 · '여기까지 저장' · 취소를, 아니면 단추를 낸다.
    진행 숫자와 '여기까지 저장' 의 막힘은 10 Hz 로 바뀌므로 여기서는 자리만 두고 paintSetupBusy 가 채운다(단추가 새로 만들어지지 않게). */
-function recBtn(role,label,primary,wide){
-  if(busyText(role)) return `<span class="addbtn busy">${ICON.rec}<span id="busyTx"></span></span>`+
-    (S.phase==="listening"?`<button class="addbtn" id="busyKeep" data-act="recKeep">${ICON.stopSm}${esc(L("recKeep"))}</button><button class="linkbtn" data-act="cancel">${esc(L("cancel"))}</button>`:"");
+function recBtn(role,label,primary,wide,tip){
+  if(busyText(role)) return `<span class="recnow">${ICON.rec}<span id="busyTx"></span><b id="busyNum"></b><span id="busyOf"></span></span>`+
+    (S.phase==="listening"?`<button class="addbtn" id="busyKeep" data-act="recKeep">${ICON.stopSm}${esc(L("recKeep"))}</button><button class="addbtn quiet" data-act="cancel">${esc(L("cancel"))}</button>`:"");
   if(!micOn()) return "";
-  return `<button class="addbtn${primary?" primary":""}"${wide?' style="width:100%;justify-content:center"':""} data-act="rec" data-role="${role}"${whyAttr(setupWhy())}>${ICON.plus}${esc(label)}</button>`;
+  const why=setupWhy(), d=S.device||{};
+  return `<button class="addbtn${primary?" primary":""}"${wide?' style="width:100%;justify-content:center"':""} data-act="rec" data-role="${role}" title="${esc(why||joinTip(tip,L("srcMic")(d.label||d.name||L("mic")),L("srcMicTip")))}"${whyAttr(why)}>${ICON.plus}${esc(label)}</button>`;
 }
-/* 이 카드의 녹음이 어느 입력으로 되는지 한 줄. 자세한 안내는 마우스를 올리면. */
+/* 화면에서 내린 설명들을 tooltip 한 줄로 */
+const joinTip=(...a)=>a.filter(Boolean).join(" · ");
+/* 이 카드의 녹음이 어느 입력으로 되는지 — 화면에는 '입력 없음' 만 남기고, 마이크 · 파일일 때의 안내는 단추의 tooltip 으로 간다 */
+function srcTip(){
+  const d=S.device||{}, mics=(S.inputs||[]).some(x=>x&&x.index>=0), pick=mics?L("srcPickMic"):L("srcNoMic");
+  if(d.kind==="mic") return "";
+  if(d.kind==="file") return joinTip(L("srcFile")(srcLabel(devSrc(d)||S.curSrc)||d.label||L("fileSrc")),pick);
+  return joinTip(L("srcNoneTip"),pick);
+}
 function srcLine(){
-  const d=S.device||{}, mics=(S.inputs||[]).some(x=>x&&x.index>=0);
-  let ico, tx, tip;
-  if(d.kind==="mic"){ ico=ICON.mic; tx=L("srcMic")(d.label||d.name||L("mic")); tip=L("srcMicTip"); }
-  else if(d.kind==="file"){ ico=ICON.file; tx=L("srcFile")(srcLabel(devSrc(d)||S.curSrc)||d.label||L("fileSrc")); tip=mics?L("srcPickMic"):L("srcNoMic"); }
-  else{ ico=ICON.info; tx=L("srcNone"); tip=mics?L("srcPickMic"):L("srcNoMic"); }
-  return `<div class="srcline" title="${esc(tip)}">${ico}<span>${esc(tx)}</span></div>`;
+  const d=S.device||{}; if(d.kind==="mic"||d.kind==="file") return "";
+  return `<div class="srcline" title="${esc(srcTip())}">${ICON.info}<span>${esc(L("srcNone"))}</span></div>`;
 }
 /* stream 10Hz 마다 — 녹음 중인 카드의 진행 글자와 '여기까지 저장' 의 막힘만 바꾼다 */
 function paintSetupBusy(){
   const el=document.getElementById("busyTx"); if(!el) return;
-  for(const role of ["noise","normal","fault"]){ const t=busyText(role); if(t){ setText(el,t); break; } }
+  for(const role of ["noise","normal","fault"]){ const p=busyParts(role); if(!p) continue;
+    setText(el,p[0]); setText(document.getElementById("busyNum"),p[1]); setText(document.getElementById("busyOf"),p[2]); break; }
   const k=document.getElementById("busyKeep"); if(!k) return;
   const ok=keepable(takeNow()), why=ok?"":L("whyShort")(ns(keepMin(S.purpose)));
   setAttr(k,"aria-disabled",ok?"":"true"); setAttr(k,"data-why",why); setAttr(k,"title",ok?L("recKeepTip"):why);
@@ -83,8 +91,8 @@ function importSel(role){
   const ds=fileDev()?devSrc(S.device):null, cli=role!=="noise"&&ds&&ds.kind==="file"?ds:null;      /* --file 로 준 파일이 지금 입력 */
   if(!ex.length&&!lib.length&&!cli) return "";
   const primary=!micOn()&&!busyText(role), why=setupWhy(), imp=busyKind()==="import";
-  const ph=imp?busyTx("import"):L(primary?"impPick":"impPh")(lib.length>0||!!cli);
-  let h=`<select class="imp${primary?" primary":""}" data-role="${role}" aria-label="${esc(ph)}" title="${esc(why||L("impTip"))}"${whyAttr(why)}><option value="">${esc(ph)}</option>`;
+  const ph=imp?busyTx("import"):L("impPick")(lib.length>0||!!cli);
+  let h=`<select class="imp${primary?" primary":""}" data-role="${role}" aria-label="${esc(ph)}" title="${esc(why||joinTip(L("impTip"),srcTip()))}"${whyAttr(why)}><option value="">${esc(ph)}</option>`;
   if(cli) h+=`<option value="file:${esc(cli.id!=null?cli.id:"0")}">${esc(L("impCli")(S.device.label||L("fileSrc")))}</option>`;
   for(const [sc,key] of EX_GROUPS){
     const l=ex.filter(x=>sc===null?!(x.scene==="S"||x.scene==="M"):x.scene===sc); if(!l.length) continue;
@@ -92,11 +100,16 @@ function importSel(role){
   if(lib.length) h+=`<optgroup label="${esc(L("mLib"))}">`+lib.map(x=>`<option value="library:${esc(x.id)}"${x.too_short?" disabled":""}>${esc(x.label||x.name||x.id)}${x.too_short?` (${esc(L("tooShort")(nf(TK().min_s,0)))})`:""}</option>`).join("")+`</optgroup>`;
   return h+`</select>`;
 }
+/* 카드 머리: 번호 · 제목 · 상태 칩. 설명 문장(lead)은 제목의 tooltip */
 function card(num,title,badge,lead,inner,cls){
-  return `<section class="scard ${cls||""}" aria-label="${esc(title)}"><div class="top"><h2><span class="n">${num}</span>${esc(title)}</h2>${badge}</div>`+
-         `<p class="lead">${esc(lead)}</p>${inner}</section>`;
+  return `<section class="scard ${cls||""}" aria-label="${esc(title)}"><div class="top"><h2 title="${esc(lead)}"><span class="n">${num}</span>${esc(title)}</h2>${badge}</div>`+
+         `${inner}</section>`;
 }
-const badgeH=(tx,tone)=>`<span class="badge ${tone}">${esc(tx)}</span>`;
+const badgeH=(tx,tone,tip)=>`<span class="badge ${tone}"${tip?` title="${esc(tip)}"`:""}>${esc(tx)}</span>`;
+/* 키워드 칩(문장 대신) — 문장은 tooltip 으로 */
+const kchip=(tx,tone,tip,ico)=>`<span class="schip ${tone||""}"${tip?` title="${esc(tip)}"`:""}>${ico||""}${esc(tx)}</span>`;
+/* 키워드 한 줄(굵게) + 모자란 것 하나(작게). 문장은 tooltip 으로 */
+const kline=(tone,head,need,tip)=>`<div class="rbox ${tone}"${tip?` title="${esc(tip)}"`:""}><b>${esc(head)}</b>${need?`<span class="need">${esc(need)}</span>`:""}</div>`;
 
 /* ── 1 방 소음 ── 그림은 340×116(소음 곡선 칸 96 + 아래 눈금 글자) */
 const NZ_W=340, NZ_H=96, NZ_VB=116;
@@ -104,7 +117,7 @@ function noiseAxis(){ return `<text x="0" y="${NZ_VB-4}" font-size="12" fill="#6
 function noiseSvg(n){
   const p=(n.profile||[]).map(Number).filter(fin), ax=noiseAxis();
   if(p.length<2) return `<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAria"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5"/>`+
-    `<text x="${NZ_W/2}" y="${NZ_H/2+4}" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("noiseLevel")(nf(n.level_db,0)))}</text>${ax}</svg>`;
+    `<text x="${NZ_W/2}" y="${NZ_H/2+5}" font-size="15" font-weight="700" fill="#625f62" text-anchor="middle">${esc(L("noiseLevel")(nf(n.level_db,0)))}</text>${ax}</svg>`;
   const W=NZ_W, H=NZ_H, mn=Math.min(...p), mx=Math.max(...p), lo=mn-3, hi=mx+3;
   const X=i=>i/(p.length-1)*W, Y=v=>H-4-(v-lo)/(hi-lo)*(H-22), md=med(p);
   let wEnd=-1; for(let i=0;i<p.length/2;i++) if(p[i]>=md+6) wEnd=i;
@@ -118,22 +131,24 @@ function noiseSvg(n){
   for(const pk of (n.peaks||[]).filter(x=>x&&fin(x.hz)).slice(0,3)){
     const x=lx(+pk.hz), y=fin(pk.db)?Math.max(12,Y(+pk.db)-6):14;
     const anc=x<28?"start":x>W-28?"end":"middle", tx=x<28?Math.max(2,x-4):x>W-28?Math.min(W-2,x+4):x;
-    h+=`<text x="${tx.toFixed(1)}" y="${y.toFixed(1)}" font-size="11" font-weight="700" fill="#333132" text-anchor="${anc}">${esc(fmtHz(+pk.hz))}</text>`;
+    h+=`<text x="${tx.toFixed(1)}" y="${y.toFixed(1)}" font-size="12" font-weight="700" fill="#333132" text-anchor="${anc}">${esc(fmtHz(+pk.hz))}</text>`;
   }
-  if(wEnd>=0) h+=`<text x="8" y="${H-8}" font-size="11" fill="#7a5a2a">${esc(L("zoneLess"))}</text>`;
-  if(bStart<p.length) h+=`<text x="332" y="16" font-size="11" fill="#2a527a" text-anchor="end">${esc(L("zoneGood"))}</text>`;
+  if(wEnd>=0) h+=`<text x="8" y="${H-8}" font-size="12" fill="#7a5a2a">${esc(L("zoneLess"))}</text>`;
+  if(bStart<p.length) h+=`<text x="332" y="16" font-size="12" fill="#2a527a" text-anchor="end">${esc(L("zoneGood"))}</text>`;
   return h+ax+`</svg>`;
 }
+/* 방 소음에서 본 것 — 화면에는 키워드 칩 둘까지(체크 실패 → 모터와의 차이 → 저음 웅 → 삐 → 고음 조용 순), 문장은 칩과 그림의 tooltip.
+   돌려주는 것: {chips: HTML, tip: 본 것 전부의 문장} */
 function noiseLines(n){
-  const out=[], p=(n.profile||[]).map(Number).filter(fin);
-  if(n.ok===false) out.push(`<span style="color:#7a4f00;font-weight:700">${esc(L("nNotOk"))}</span>`);
+  const out=[], p=(n.profile||[]).map(Number).filter(fin);       /* out = [순서, 칩 글자, 색, 문장, 아이콘] */
+  if(n.ok===false) out.push([0,L("chkFail"),"amber",L("nNotOk"),ICON.warn]);
   const pk=(n.peaks||[]).filter(x=>x&&fin(x.hz));
   const low=pk.filter(x=>x.hz<300).sort((a,b)=>(b.db||0)-(a.db||0))[0];
-  if(low) out.push(`<span style="color:#7a5a2a;font-weight:700">${esc(L("nLow")(fmtHz(low.hz)))}</span>`);
+  if(low) out.push([2,L("ncLow")(fmtHz(low.hz)),"brown",L("nLow")(fmtHz(low.hz))]);
   const oth=pk.filter(x=>x.hz>=300).slice(0,2);
-  if(oth.length) out.push(`<span>${esc(L("nPeaks")(oth.map(x=>fmtHz(x.hz)).join(" · ")))}</span>`);
+  if(oth.length) out.push([3,L("ncPeaks")(oth.map(x=>fmtHz(x.hz)).join(" · ")),"",L("nPeaks")(oth.map(x=>fmtHz(x.hz)).join(" · "))]);
   if(p.length>=8){ const md=med(p), q=p.slice(Math.floor(p.length*0.75));
-    if(q.reduce((a,b)=>a+b,0)/q.length<=md-6) out.push(`<span style="color:#2a527a;font-weight:700">${esc(L("nHighQuiet"))}</span>`); }
+    if(q.reduce((a,b)=>a+b,0)/q.length<=md-6) out.push([4,L("ncHighQuiet"),"blue",L("nHighQuiet")]); }
   /* 지금 결과가 이 카드의 소음으로 잰 값이면 그 값, 입력을 바꿔 결과가 내려갔으면 같은 소음으로 잰 마지막 값(result.js H.result 가 기억).
      결과가 다른 소음으로 쟀으면 쓰지 않는다. 체크에 실패한 소음은 기준이 아니다 — 차이를 쓰지 않는다. */
   const nid=n.id!=null?String(n.id):null, lv=S.result&&S.result.level;
@@ -142,17 +157,19 @@ function noiseLines(n){
     if(lv&&fin(lv.over_noise_db)&&overNoiseId(lv)===nid) ov=+lv.over_noise_db;
     else if(S.lastOver&&S.lastOver.noise===nid&&fin(S.lastOver.v)) ov=+S.lastOver.v;
   }
-  if(fin(ov)) out.push(`<span>${esc(L("nOver")(nf(Math.abs(ov),0),+nf(ov,0)<0,ov>=10?"ok":ov>=6?"tight":"low"))}</span>`);
-  if(!out.length&&fin(n.level_db)) out.push(`<span>${esc(L("noiseLevel")(nf(n.level_db,0)))}</span>`);
-  return `<div class="nlines">${out.join("")}</div>`;
+  if(fin(ov)){ const a=[nf(Math.abs(ov),0),+nf(ov,0)<0,ov>=10?"ok":ov>=6?"tight":"low"]; out.push([1,L("ncOver")(...a),a[2]==="ok"?"":"amber",L("nOver")(...a)]); }
+  if(!out.length&&fin(n.level_db)) out.push([5,L("noiseLevel")(nf(n.level_db,0)),"",""]);
+  out.sort((a,b)=>a[0]-b[0]);
+  return {chips:`<div class="nlines">${out.slice(0,2).map(o=>kchip(o[1],o[2],o[3],o[4])).join("")}</div>`, tip:out.map(o=>o[3]).filter(Boolean).join(" ")};
 }
 function noiseCard(sp){
   const n=sp.noise||{}, done=!!n.done, s=nf(TK().noise_s,0);
   let inner;
-  if(!done) inner=`<svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAriaNone"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5" stroke-dasharray="5 5"/>`+
-    `<text x="${NZ_W/2}" y="${NZ_H/2+4}" font-size="13" fill="#625f62" text-anchor="middle">${esc(L("notMeasured"))}</text>${noiseAxis()}</svg>`+
-    `<span class="lead">${esc(L("noiseWhy"))}</span><div class="wrap6" style="margin-top:auto">${recBtn("noise",L("recNoise")(s),true)}${importSel("noise")}</div>${srcLine()}`;
-  else inner=noiseSvg(n)+noiseLines(n)+`<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("reNoise")(s),false,!capFor("noise"))}${micOn()?"":importSel("noise")}</div>${srcLine()}`;
+  if(!done) inner=`<div class="nplot" title="${esc(L("noiseWhy"))}"><svg viewBox="0 0 ${NZ_W} ${NZ_VB}" role="img" aria-label="${esc(L("noiseAriaNone"))}" style="width:100%;height:auto"><rect x="0.5" y="0.5" width="${NZ_W-1}" height="${NZ_H-1}" rx="8" fill="#f7f6f7" stroke="#d6d4d5" stroke-dasharray="5 5"/>`+
+    `<text x="${NZ_W/2}" y="${NZ_H/2+6}" font-size="17" font-weight="700" fill="#625f62" text-anchor="middle">${esc(L("notMeasured")(s))}</text>${noiseAxis()}</svg></div>`+
+    `<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("recNoise"),true,false,L("leadNoise")(s))}${importSel("noise")}</div>${srcLine()}`;
+  else{ const nl=noiseLines(n);
+    inner=`<div class="nplot" title="${esc(joinTip(nl.tip,L("zoneTip")))}">${noiseSvg(n)}</div>`+nl.chips+`<div class="wrap6" style="margin-top:auto">${recBtn("noise",L("reNoise"),false,!capFor("noise"),L("leadNoise")(s))}${micOn()?"":importSel("noise")}</div>${srcLine()}`; }
   return card(1,L("cNoise"),done?badgeH(L("bDone"),"done"):badgeH(L("bNotYet"),"amber"),L("leadNoise")(s),inner,"");
 }
 
@@ -165,19 +182,21 @@ function chipBtn(x,role,mark){
   const bad=badCheck(x), dup=role==="normal"&&!bad&&!!x.dup_of;
   const dot=`<span class="dn" style="background:${role==="fault"?"#c2570c":"#2f5d8a"}"></span>`;
   const tail=`<span class="memo">${esc(bad?L("chkFail"):role==="fault"&&x.memo?x.memo:L("sec")(nf(x.dur_s,0)))}</span>`;
-  const tip=bad?checkTx(rowCheck(x)):dup?dupTx(x)+" · "+L("chipTip"):L("chipTip");
+  const tip=bad?joinTip(checkTx(rowCheck(x)),L(role==="fault"?"fChkOut":"chkOut"),L("chipTip")):dup?dupTx(x)+" · "+L("chipTip"):L("chipTip");
   return `<button class="ubtn${mark?" mark":""}${bad?" bad":""}${SU.edit===x.id?" sel":""}" data-act="chip" data-id="${esc(x.id)}" aria-expanded="${SU.edit===x.id}" title="${esc(tip)}">${dot}${esc(x.label)}${tail}</button>`;
 }
 function editorHtml(x,role){
   const id=esc(x.id), why=setupWhy(), dt=`data-id="${id}"`;
   const del=`<button class="del" data-act="delRec" ${dt}${whyAttr(why)}>${esc(L("delete"))}</button>`, play=`<button data-act="playRec" ${dt}>${PICO}${esc(L("listen"))}</button>`;
   if(role==="fault") return `<div class="editor"><b>${esc(x.label)}</b>`+
-    `<input type="text" maxlength="40" placeholder="${esc(L("memoPh"))}" aria-label="${esc(L("memoPh"))}" value="${esc(SU.memo[x.id]?SU.memo[x.id].text:x.memo||"")}" data-meta="memo" ${dt}>`+
+    `<input type="text" maxlength="40" placeholder="${esc(L("memoPh"))}" aria-label="${esc(L("memoAria"))}" title="${esc(L("memoAria"))}" value="${esc(SU.memo[x.id]?SU.memo[x.id].text:x.memo||"")}" data-meta="memo" ${dt}>`+
     `<button data-act="memoSave" ${dt}${SU.memo[x.id]?` class="unsaved" title="${esc(L("unsaved"))}"`:""}>${esc(L("save"))}</button>${play}${del}</div>`;
-  const ok=fin(x.n_block_valid)?x.n_block_valid:x.n_block, info=badCheck(x)?checkTx(rowCheck(x)):x.dup_of?dupTx(x):L("edInfo")(nf(x.dur_s,0),x.n_win|0,ok|0);
+  const ok=fin(x.n_block_valid)?x.n_block_valid:x.n_block, bad=badCheck(x), dupL=x.dup_of&&x.dup_of!==true?labelOf(x.dup_of):"";
+  const info=bad?L("chkFail"):x.dup_of?L("dupK")(dupL):L("edInfo")(nf(x.dur_s,0),x.n_win|0,ok|0);
+  const tip=bad?joinTip(checkTx(rowCheck(x)),L("chkOut")):x.dup_of?dupTx(x):L("edTip")(ok|0);
   /* 같은 모터를 마이크를 다시 대고 한 번 더 — 마이크 입력일 때만 */
-  const again=micOn()?`<button class="again" data-act="rec" data-role="normal" data-id="${id}" title="${esc(L("sameTip"))}"${whyAttr(why)}>${ICON.again}${esc(L("recSame")(nf(TK().normal_s,0)))}</button>`:"";
-  return `<div class="editor"><b>${esc(x.label)}</b><span>${esc(info)}</span>${play}${again}${del}</div>`;
+  const again=micOn()?`<button class="again" data-act="rec" data-role="normal" data-id="${id}" title="${esc(L("sameTip")(nf(TK().normal_s,0)))}"${whyAttr(why)}>${ICON.again}${esc(L("recSame"))}</button>`:"";
+  return `<div class="editor"><b>${esc(x.label)}</b><span${bad?' class="warn"':""} title="${esc(tip)}">${esc(info)}</span>${play}${again}${del}</div>`;
 }
 /* 여러 대 기준: 모터마다의 점수(나머지로 잰 거리 ÷ 기준에서 가장 벗어난 것). 1.0 이 가장 벗어난 모터다 — 기준이 아주 고르면 미리 정한
    가장 작은 폭으로 나누므로 모두 1.0 아래다. */
@@ -204,31 +223,32 @@ function draftN(sp){
           nF:fin(d.n_fault)?+d.n_fault:(sp.faults||[]).filter(x=>!badCheck(x)).length, state:d.state||null};
 }
 function normalCard(sp){
-  const list=sp.normals||[], dm=draftN(sp), need=BLOCKS_NEED(), m5=MOTORS_NEED(), T=TK(), s60=nf(T.ref_s,0), s30=nf(T.normal_s,0);
+  const list=sp.normals||[], dm=draftN(sp), need6=BLOCKS_NEED(), m5=MOTORS_NEED(), T=TK(), s60=nf(T.ref_s,0), s30=nf(T.normal_s,0);
   if(!list.length){
-    const inner=`<div class="empty amber"><b>${esc(L("noNormalT")(s60))}</b><span>${esc(L("noNormalTx"))}</span>`+
-      `<div class="wrap6">${recBtn("normal",L("recFirst")(s60),true)}${importSel("normal")}</div>${srcLine()}</div>`+
-      `<div class="thr"><span><span class="mono">${esc(L("thrOneK")(s60))}</span><span>${esc(L("thrOne"))}</span></span><span><span class="mono">${esc(L("thrManyK")(m5))}</span><span>${esc(L("thrMany")(s30))}</span></span></div>`+
-      `<span class="note" style="margin-top:auto">${esc(L("fixMic"))}</span>`;
+    const tip=joinTip(L("noNormalT")(s60),L("noNormalTx"));
+    const inner=`<div class="thr" title="${esc(L("thrTip")(s30))}"><span><span class="mono">${esc(L("thrOneK")(s60))}</span><i>→</i><b>${esc(L("thrOne"))}</b></span><span><span class="mono">${esc(L("thrManyK")(m5))}</span><i>→</i><b>${esc(L("thrMany"))}</b></span></div>`+
+      `<div class="wrap6" style="margin-top:auto" title="${esc(tip)}">${recBtn("normal",L("recFirst")(s60),true,false,joinTip(tip,L("fixMic")))}${importSel("normal")}</div>${srcLine()}`;
     return card(2,L("cNormal"),badgeH(L("b0"),"amber"),L("leadNormal"),inner,"dashed");
   }
   const bad=list.filter(badCheck), ap=appl()||{}, st=dm.state||appliedState(), dirty=!!sp.dirty;
   const row=list.filter(x=>x.used!==false&&!x.dup_of&&fin(x.r)), far=st==="range"&&row.length>1?row.reduce((a,b)=>+b.r>+a.r?b:a):null;
   let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"normal",!dirty&&far&&x.id===far.id)).join("")}</div>`+
-    `<div class="wrap6">${recBtn("normal",L("recOther")(s30),false)}${importSel("normal")}</div>${srcLine()}`;
+    `<div class="wrap6">${recBtn("normal",L("recOther")(s30),false,false,joinTip(L("recOtherTip"),L("fixMic")))}${importSel("normal")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"normal");
   if(st==="range"&&!dirty) inner+=spreadStrip(row);
-  /* 지금 이 기준으로 무엇이 되는지 · 무엇이 모자라는지 한 상자 */
-  let head, tx, tone="blue";
+  /* 지금 이 기준으로 무엇이 되는지(굵은 한 줄) · 무엇이 모자라는지(작은 칩). 문장은 tooltip */
+  let head, need="", tx, tone="blue";
   if(st==="base"){ head=L("nrBaseT"); tx=L("nrBase"); }
   else if(st==="range"){ head=L("nrRangeT")(dm.nN); tx=L("nrRange"); }
-  else if(dm.nN===1){ head=L("nrShortT")(dm.nB); tx=L("nrShort"); tone="amber"; }
-  else if(dm.nN>1){ head=L("nrFewT")(dm.nN); tx=L("nrFew")(Math.max(0,m5-dm.nN)); }
+  else if(dm.nN===1){ head=L("nrShortT")(dm.nB); need=L("nrShortNeed")(need6); tx=joinTip(L("nrShortTip")(dm.nB),L("nrShort")); tone="amber"; }
+  else if(dm.nN>1){ head=L("nrFewT")(dm.nN); need=L("nrFewNeed")(m5); tx=L("nrFew")(Math.max(0,m5-dm.nN)); }
   else{ head=L("nrBadT"); tx=L("nrBad"); tone="amber"; }
-  inner+=`<div class="rbox ${tone}"><b>${esc(head)}</b><span>${esc(tx)}</span></div>`;
-  const ot=!dirty?outlierTx():""; if(ot) inner+=`<div class="rbox amber"><span>${esc(ot)}</span></div>`;
-  const foot=bad.length?L("chkSome")(bad.length,bad.map(x=>x.label).join(" · ")):L("fixMic");
-  inner+=`<span class="note" style="margin-top:auto">${esc(foot)}</span>`;
+  if(bad.length) tx=joinTip(tx,L("chkSome")(bad.length,bad.map(x=>x.label).join(" · ")));
+  inner+=`<div class="kfoot">`+kline(tone,head,need,joinTip(tx,L("fixMic")));
+  /* 나머지와 많이 다른 기준 하나 — 이름과 배수만 칩으로, 문장은 tooltip */
+  const ot=!dirty?outlierTx():"", oo=ot&&ap.outlier;
+  if(ot) inner+=kchip(L("nrOut")(fin(oo.t_s)?L("sec")(nf(oo.t_s,0)):oo.label||labelOf(oo.take_id)||"",fin(oo.ratio)?nf(oo.ratio,1):"?",fin(oo.t_s)),"amber",ot,ICON.warn);
+  inner+=`</div>`;
   return card(2,L("cNormal"),badgeH(dm.nN===1?L("bOne")(dm.nB):L("bMany")(dm.nN),"blue"),L("leadNormal"),inner,"blue");
 }
 
@@ -236,27 +256,27 @@ function normalCard(sp){
 function faultCard(sp){
   const list=sp.faults||[], dm=draftN(sp), s30=nf(TK().sample_s,0);
   if(!list.length){
-    const inner=`<div class="empty"><b>${esc(L("noFaultT"))}</b><span>${esc(L("fEmpty"))}</span>`+
-      `<div class="wrap6">${recBtn("fault",L("recFault")(s30),false)}${importSel("fault")}</div>${srcLine()}</div>`;
-    return card(3,L("cFault"),badgeH(L("bNone"),"gray"),L("leadFault"),inner,"");
+    const inner=`<div class="empty" title="${esc(L("fEmpty"))}"><b>${esc(L("noFaultT"))}</b></div>`+
+      `<div class="wrap6" style="margin-top:auto">${recBtn("fault",L("recFault")(s30),false,false,L("leadFault"))}${importSel("fault")}</div>${srcLine()}`;
+    return card(3,L("cFault"),badgeH(L("bNone"),"gray",L("fEmpty")),L("leadFault"),inner,"");
   }
-  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}</div><div class="wrap6">${recBtn("fault",L("recFault")(s30),false)}${importSel("fault")}</div>${srcLine()}`;
+  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}</div><div class="wrap6">${recBtn("fault",L("recFault")(s30),false,false,L("leadFault"))}${importSel("fault")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"fault");
-  const withS=list.filter(x=>fin(x.r)), st=appliedState();
+  const withS=list.filter(x=>fin(x.r)), st=appliedState(), bad=list.filter(badCheck);
+  const foot=bad.length?L("fChkSome")(bad.length,bad.map(x=>x.label).join(" · ")):L("fixedSamples");
+  inner+=`<div class="kfoot">`;
   if(isRefState(st)&&!sp.dirty&&withS.length){
-    const always=withS.filter(alwaysInside).map(x=>x.label);
-    inner+=`<div class="rbox orange"><b>${esc(L("frHead")(withS.length,withS.filter(x=>varIn(x,S.dial.pos)===false).length))}</b><span>${esc(always.length?L("alwaysIn")(joinAnd(always)):L("frAllSeen"))}</span></div>`;
-  }else if(!dm.nF) inner+=`<div class="rbox amber"><b>${esc(L("frBadT"))}</b><span>${esc(L("nrBad"))}</span></div>`;
-  else inner+=`<div class="rbox orange"><b>${esc(L(dm.nN?"frWaitT":"frOnlyT")(dm.nF))}</b><span>${esc(L(dm.nN?"frWait":"frOnly"))}</span></div>`;
-  const bad=list.filter(badCheck);
-  inner+=`<span class="note" style="margin-top:auto">${esc(bad.length?L("fChkSome")(bad.length,bad.map(x=>x.label).join(" · ")):L("fixedSamples"))}</span>`;
+    const always=withS.filter(alwaysInside).map(x=>x.label), n=withS.length, k=withS.filter(x=>varIn(x,S.dial.pos)===false).length;
+    inner+=kline("orange",L("frHead")(n,k),always.length?L("frAlways")(always.join(" · ")):"",joinTip(L("frHeadTip")(n,k),always.length?L("alwaysIn")(joinAnd(always)):L("frAllSeen"),foot));
+  }else if(!dm.nF) inner+=kline("amber",L("frBadT"),"",joinTip(L("nrBad"),foot));
+  else inner+=kline("orange",L(dm.nN?"frWaitT":"frOnlyT")(dm.nF),"",joinTip(L(dm.nN?"frWait":"frOnly"),foot));
+  inner+=`</div>`;
   return card(3,L("cFault"),badgeH(L("bFaults")(dm.nF),"orange"),L("leadFault"),inner,"orange");
 }
 
 /* ── 데모 화면에 적용되는 것 ── state: on = 열림 · off = 아직(무엇이 모자란지) · na = 지금 셋업에서는 쓰지 않는다 */
 function tile(state,title,cond,why){
-  return `<div class="tile${state==="on"?" on":state==="na"?" na":""}"><span class="s">${state==="on"?ICON.check:state==="na"?"":ICON.lock}${esc(L("t_"+state))}</span><b>${esc(title)}</b>`+
-         `<span class="c">${esc(cond)}</span><span class="w">${esc(why)}</span></div>`;
+  return `<div class="tile${state==="on"?" on":state==="na"?" na":""}" title="${esc(joinTip(cond,why))}"><span class="s">${state==="on"?ICON.check:state==="na"?"":ICON.lock}${esc(L("t_"+state))}</span><b>${esc(title)}</b></div>`;
 }
 function orderStrip(sp){
   const roles=(Array.isArray(sp.order)?sp.order:[]).map(o=>typeof o==="string"?o:o&&o.role).filter(r=>r==="normal"||r==="fault");
@@ -264,9 +284,8 @@ function orderStrip(sp){
   const sq=roles.map(r=>`<i style="background:${r==="normal"?"#2f5d8a":"#c2570c"}"></i>`).join(""), first=roles.indexOf("fault"), last=roles.lastIndexOf("fault");
   const alt=roles.some((r,i)=>r==="normal"&&i<last)&&roles.some((r,i)=>r==="normal"&&i>first);
   const lg=(c,t)=>`<span class="lg"><i style="background:${c}"></i>${esc(t)}</span>`;
-  return `<div class="order"><b>${esc(L("orderT"))}</b><span class="sq">${sq}</span>${lg("#2f5d8a",L("legN"))}${lg("#c2570c",L("legF"))}`+
-    (alt?`<span class="ok">${ICON.check}${esc(L("orderAlt"))}</span>`:`<span class="bad">${ICON.warn}${esc(L("orderBlock"))}</span>`)+
-    `<span class="note">${esc(L("orderNote"))}</span></div>`;
+  return `<div class="order" title="${esc(L("orderNote"))}"><b>${esc(L("orderT"))}</b><span class="sq">${sq}</span>${lg("#2f5d8a",L("legN"))}${lg("#c2570c",L("legF"))}`+
+    (alt?`<span class="ok">${ICON.check}${esc(L("orderAlt"))}</span>`:`<span class="bad">${ICON.warn}${esc(L("orderBlock"))}</span>`)+`</div>`;
 }
 function applyCard(sp){
   const U=sp.unlocked||{}, dm=draftN(sp), need=BLOCKS_NEED(), m5=MOTORS_NEED(), s60=nf(TK().ref_s,0), {nN,nB,nF}=dm, ref=!!(U.base||U.range);
@@ -280,21 +299,21 @@ function applyCard(sp){
     tile(st(U.sensitivity,ref&&nF>0),L("t_sens"),L("t_sensC"),U.sensitivity?L("t_sensOn"):ref&&nF>0?L("t_sensNa"):L("t_needRef")),
   ].join("");
   const dirty=sp.dirty!==undefined?!!sp.dirty:(nN+nF>0);
-  let t, tx;
+  let t, tx, lack="";
   if(!nN&&!nF){ t=L("sumNone"); tx=L("sumNoneTx"); }
   else if(!nN){ t=L("sumF")(nF); tx=L("sumFTx"); }
   else if(U.base){ t=L("sumBase")(nB*ANA().win_s,nF); tx=L("sumBaseTx"); }
   else if(U.range){ t=L("sumRange")(nN,nF); tx=L("sumRangeTx")(nN); }
-  else if(nN===1){ t=L("sumShort")(nB); tx=L("sumShortTx")(need-nB); }
-  else{ t=L("sumFew")(nN,nF); tx=L("sumFewTx")(m5-nN); }
+  else if(nN===1){ t=L("sumShort")(nB,nF); lack=L("nrShortNeed")(need); tx=L("sumShortTx")(need-nB); }
+  else{ t=L("sumFew")(nN,nF); lack=L("nrFewNeed")(m5); tx=L("sumFewTx")(m5-nN); }
   /* 적용 · 예시 시나리오가 도는 동안은 단추 자리에 그 일을 적는다. 녹음이 끝나지 않았으면 적용 단추를 누를 때 까닭을 알린다 */
   const bk=busyKind(), why=setupWhy();
   const btn=bk==="apply"||bk==="preset"?`<span class="bigbtn busy">${ICON.spin}${esc(busyTx(bk))}</span>`
     :dirty?`<button class="bigbtn" data-act="apply"${whyAttr(why)}>${esc(L("btnApply"))}${ICON.arrow}</button>`
           :`<button class="bigbtn" data-act="closeSetup">${esc(L("btnBack"))}${ICON.arrow}</button>`;
-  return `<section class="card wide" aria-label="${esc(L("tilesT"))}"><div class="ch"><h2>${esc(L("tilesT"))}</h2><span class="sub">${esc(L("tilesSub"))}</span></div>`+
+  return `<section class="card wide" aria-label="${esc(L("tilesAria"))}"><div class="ch"><h2 title="${esc(joinTip(L("tilesAria"),L("tilesSub")))}">${esc(L("tilesT"))}</h2></div>`+
     `<div class="tiles">${tiles}</div>${orderStrip(sp)}</section>`+
-    `<div class="applyrow" id="applyRow"><div class="sum"><b>${esc(t)}</b><span>${esc(tx)}${dirty?" "+esc(L("notApplied")):""}</span></div>`+
+    `<div class="applyrow" id="applyRow"><div class="sum" title="${esc(tx)}"><b>${esc(t)}</b>${lack?badgeH(lack,"gray"):""}${dirty?badgeH(L("notApplied"),"amber"):""}</div>`+
     `<button class="linkbtn" data-act="setupReset"${whyAttr(why)}>${esc(L("setupReset"))}</button>${btn}</div>`;
 }
 /* 셋업이 창보다 길면 맨 아래 줄(비우기 · 적용)은 창 아래 끝에 붙어 있다(CSS sticky). 아래에 가려진 내용이 있는 동안만 그림자를 둔다 */
@@ -310,9 +329,8 @@ function renderSetup(){
   if(ae&&el.contains(ae)&&ae.matches('input[type="text"]')){ SU.pending=true; return; }
   SU.pending=false;
   const sp=S.setup||{normals:[],faults:[],noise:{done:false},unlocked:{observe:true},order:[]};
-  setHtml(el,`<div class="shead"><h1>${esc(L("sHead"))} <span>${esc(L("sTime"))}</span></h1>`+
-    `<div class="presets">${busyKind()?`<span class="sbusy">${ICON.spinSm}${esc(busyTx(busyKind()))}</span>`:""}<span>${esc(L("presetsK"))}</span>${presetBtns()}</div>`+
-    `<p>${esc(L("sLead"))}</p></div>`+
+  setHtml(el,`<div class="shead"><h1 title="${esc(L("sLead"))}">${esc(L("sHead"))} <span>${esc(L("sTime"))}</span></h1>`+
+    `<div class="presets">${busyKind()?`<span class="sbusy">${ICON.spinSm}${esc(busyTx(busyKind()))}</span>`:""}<span>${esc(L("presetsK"))}</span>${presetBtns()}</div></div>`+
     `<div class="scards">${noiseCard(sp)}${normalCard(sp)}${faultCard(sp)}</div>${applyCard(sp)}`);
   paintSetupBusy(); paintFloat();
   for(const b of el.querySelectorAll('[data-act="playRec"]')) bindPlayBtn(b,recUrl(b.dataset.id));      /* 다시 그려도 재생 표시가 남게 */

@@ -48,8 +48,8 @@ function curMap(st){
 const samePair=pr=>pairOk(pr.near)&&pairOk(pr.far)&&[...pr.near].map(String).sort().join()===[...pr.far].map(String).sort().join();
 function renderMapCard(st){
   const r=S.result, lv=liveView(), n=nMotor();
-  /* 무엇과 견주는지 — 판정 바로 위 줄 */
-  setText($("mapSub"),st==="base"?L("cmpBase")(appliedLists().normals.length>1):st==="range"?L("cmpRange")(n):st==="diff"?L("cmpDiff")(n):st==="faults"?L("cmpFaults"):L("cmpS0"));
+  /* 무엇과 견주는지 — 카드 이름에 올리면 뜬다 */
+  setAttr($("mapT"),"title",st==="base"?L("cmpBase")(appliedLists().normals.length>1):st==="range"?L("cmpRange")(n):st==="diff"?L("cmpDiff")(n):st==="faults"?L("cmpFaults"):L("cmpS0"));
   const em=$("embChip"); setHidden(em,!(isRefState(st)&&(lv||!r?!embOn()||(appl()||{}).embedding===false:r.embedding===false)));
   setText(em,L("embOff")); setAttr(em,"title",L("embOffTip"));
   renderStrip(st); renderTrend(st);
@@ -67,7 +67,7 @@ function renderMapCard(st){
       const u=pairUrl(pr[k]); el.classList.toggle("playing",isPlaying(u)&&AEL_BTN===el); bindPairBtn(el,u); }
   }else setHtml(pb,"");
   setCls(pb,"pairs"+(isRefState(st)?" keep":"")); setHidden(pb,!has&&!isRefState(st));
-  setText($("mapCap"),mp&&mp.mode==="polar"?L(out.dia?"capMapTry":"capMapRef"):mp&&mp.mode==="mds"&&out.svg?L("capMapMds"):L(r?"capMapS0":"capMapNone"));
+  setAttr($("mapFrame"),"title",mp&&mp.mode==="polar"?L(out.dia?"capMapTry":"capMapRef"):mp&&mp.mode==="mds"&&out.svg?L("capMapMds"):L(r?"capMapS0":"capMapNone"));
   renderBottom(st);
 }
 
@@ -77,11 +77,11 @@ let LAB_SCL=1/0.68;          /* paintMap 이 지도 실제 폭으로 다시 정�
 /* 글자 폭 어림: 한글 · ★ = 1em, 영어 대문자 0.7em, 그 밖 0.62em, 빈칸 0.3em */
 function labW(t,px){ let w=0; for(const ch of String(t)) w+=/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3\u2605]/.test(ch)?px:(ch===" "?px*0.3:/[A-Z]/.test(ch)?px*0.7:px*0.62); return w; }
 /* 이름표 글자 크기(px) — 한 화면 배치에서는 지도 칸 크기에 따라 바뀐다(index.html .lab). paintMap 이 숨은 견본 글자로 한 번 잰다. */
-let LAB_PX={n:12,star:13,ax:11};
+let LAB_PX={n:13,star:13,ax:13};
 function measureLabPx(){
   const box=$("mapLabs"); if(!box) return;
   const o={};
-  for(const [k,c,d] of [["n","lab",12],["star","lab star",13],["ax","lab ax",11]]){
+  for(const [k,c,d] of [["n","lab",13],["star","lab star",13],["ax","lab ax",13]]){
     const sp=document.createElement("span"); sp.className=c; sp.style.visibility="hidden"; sp.textContent="x"; box.appendChild(sp);
     const v=parseFloat(getComputedStyle(sp).fontSize); o[k]=v>=8&&v<=24?v:d; sp.remove(); }
   LAB_PX=o;
@@ -142,7 +142,7 @@ function polarMap(st,mp){
   const PL=mkPlacer(), TH=d=>d*Math.PI/180;
   /* 10배 자리의 옅은 원과 가장 먼 자리 — 바깥 원 밖은 눌러 그린 자리라는 것이 보이게 */
   svg+=`<circle cx="${CX}" cy="${CY}" r="${f1(mapR(R_TEN))}" fill="none" stroke="#e0dddf" stroke-width="1.2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
-  /* 5축 눈금: 바깥의 짧은 선 + 이름. '점선 밖' 인 축의 이름은 테두리. 이름은 점 · 별을 그린 뒤에 놓는다 */
+  /* 5축 눈금: 바깥의 짧은 선 + 이름(그 축 색의 점과 함께). '점선 밖' 인 축의 이름은 테두리와 '밖'. 이름은 점 · 별을 그린 뒤에 놓는다 */
   const deg=mapAxisDeg(), outs={}; if(S.purpose==="inspect"||!lv) for(const a of axesView(st)) if(a.out) outs[a.key]=1;
   for(const key of AXES){ const c=Math.cos(TH(deg[key])), s=Math.sin(TH(deg[key]));
     svg+=`<line x1="${f1(CX+(MAP_RMAX+3)*c)}" y1="${f1(CY+(MAP_RMAX+3)*s)}" x2="${f1(CX+(MAP_RMAX+10)*c)}" y2="${f1(CY+(MAP_RMAX+10)*s)}" stroke="#8a8789" stroke-width="2.6" stroke-linecap="round"/>`; }
@@ -189,9 +189,9 @@ function polarMap(st,mp){
   const ringLab=(val,t,cls,angs,px)=>{ const c=PL.pick(angs.map((d,i)=>{ const q=mapR(val), x=CX+q*Math.cos(TH(d)), y=CY+q*Math.sin(TH(d)); return {x,y,pen:i*0.02,b:labBox(x,y,t,px,3,0,0.5,0.5)}; }));
     labs.push(`<span class="lab ring${cls}" style="${pct(c.x,c.y)}">${esc(t)}</span>`); };
   /* 5축 이름: 눈금 바깥을 첫 후보로, 겹치면 원 둘레 방향으로 비켜 놓는다 */
-  for(const key of AXES){ const ct=Math.cos(TH(deg[key])), sn=Math.sin(TH(deg[key])), t=L("axMap_"+key), cand=[];
-    for(const [dt,dr] of [[0,0],[14,0],[-14,0],[0,8],[26,0],[-26,0],[14,8],[-14,8],[38,0],[-38,0]]){ const x=CX+(MAP_AX+dr)*ct-dt*sn, y=CY+(MAP_AX+dr)*sn+dt*ct; cand.push({x,y,b:labBox(x,y,t,LAB_PX.ax,7.5,2.5,0.5,0.5)}); }
-    const c=PL.pick(cand); labs.push(`<span class="lab ax${outs[key]?" on":""}" style="${pct(c.x,c.y)}">${esc(t)}</span>`); }
+  for(const key of AXES){ const ct=Math.cos(TH(deg[key])), sn=Math.sin(TH(deg[key])), t=L("axMap_"+key), tw=t+(outs[key]?" "+L("outK"):""), cand=[];
+    for(const [dt,dr] of [[0,0],[14,0],[-14,0],[0,8],[26,0],[-26,0],[14,8],[-14,8],[38,0],[-38,0]]){ const x=CX+(MAP_AX+dr)*ct-dt*sn, y=CY+(MAP_AX+dr)*sn+dt*ct; cand.push({x,y,b:labBox(x,y,tw,LAB_PX.ax,14,2.5,0.5,0.5)}); }
+    const c=PL.pick(cand); labs.push(`<span class="lab ax${outs[key]?" on":""}" style="${pct(c.x,c.y)}"><i style="background:var(--ax-${key})"></i>${esc(t)}${outs[key]?`<em>${esc(L("outK"))}</em>`:""}</span>`); }
   if(m!=null) ringLab(m,L("lineLab")(nf(m,2))," on",[-90,90,-75,-105,60,120,-60,-120,75,105,40,140],LAB_PX.n);
   if(self){
     svg+=`<path d="${starPath(sx,sy)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5">${ptTip(self.label||(r&&r.rec&&!lv?r.rec.label:L("starLive")),self.r,({in:true,out:false})[verdictNow()])}</path>`;
@@ -206,9 +206,9 @@ function polarMap(st,mp){
   const groups=[]; lad.forEach((q,i)=>{ const p=lp[i]; if(!p) return; const g=groups[groups.length-1], l=g&&g.at[g.at.length-1];
     if(l&&Math.hypot(p[0]-l[0],p[1]-l[1])<14*LAB_SCL){ g.t+="·"+nf(Math.abs(q.db),0); g.at.push(p); } else groups.push({t:sg(q.db,0),at:[p]}); });
   groups.forEach(({t,at})=>{ const xs=at.map(p=>p[0]), ys=at.map(p=>p[1]), x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys), hx=(x1-x0)/2, hy=(y1-y0)/2, gx=(x0+x1)/2, gy=(y0+y1)/2;
-    const C=(dx,dy,ax,ay)=>({x:gx+dx,y:gy+dy,tf:`translate(${-ax*100}%,${-ay*100}%)`,b:labBox(gx+dx,gy+dy,t,11,0.5,0,ax,ay)});
+    const C=(dx,dy,ax,ay)=>({x:gx+dx,y:gy+dy,tf:`translate(${-ax*100}%,${-ay*100}%)`,b:labBox(gx+dx,gy+dy,t,13,0.5,0,ax,ay)});
     const c=PL.pick([C(0,hy+16,0.5,0.5),C(0,-hy-16,0.5,0.5),C(hx+11,0,0,0.5),C(-hx-11,0,1,0.5),C(hx+8,hy+12,0,0),C(hx+8,-hy-12,0,1),C(-hx-8,hy+12,1,0),C(-hx-8,-hy-12,1,1),C(0,hy+30,0.5,0.5),C(0,-hy-30,0.5,0.5),C(hx+24,0,0,0.5),C(-hx-24,0,1,0.5)]);
-    labs.push(`<span class="lab mono" style="${pct(c.x,c.y)};transform:${c.tf};font-size:11px;font-weight:500;color:#333132">${esc(t)}</span>`); });
+    labs.push(`<span class="lab mono" style="${pct(c.x,c.y)};transform:${c.tf};font-size:13px;font-weight:500;color:#333132">${esc(t)}</span>`); });
   /* 견본 · 기준에서 가장 벗어난 것의 이름 */
   for(const [x,y,kind,t] of named){
     const rgt=kind==="f"?!(x>CX+150):true, dx=kind==="f"?10:8, yy=kind==="f"?y:y-9;
@@ -285,14 +285,12 @@ function mdsMap(st,mp){
     const at=(dx,dy,ax,ay,pen)=>({x:x+dx,y:y+dy,ax,ay,pen,b:labBox(x+dx,y+dy,t,px,0,0,ax,ay)});
     const c=PL.pick([at(12,0,0,0.5,0),at(-12,0,1,0.5,0.1),at(0,-9,0.5,1,0.2),at(0,9,0.5,0,0.2)]);
     labs.push(`<span class="lab" style="${pct(c.x,c.y)};transform:translate(${-100*c.ax}%,${-100*c.ay}%);${flt?"color:#8f3f06;font-weight:700;font-size:13px":"color:#625f62;font-weight:700"}">${esc(t)}</span>`); }
-  labs.push(`<span class="lab" style="left:0;bottom:0;display:inline-flex;align-items:center;gap:8px;color:#625f62"><span style="width:44px;height:0;border-top:2px solid #8a8789;display:inline-block"></span>${esc(L("closerSimilar"))}</span>`);
-  PL.add({x0:0,y0:MH-16*LAB_SCL,x1:(52+labW(L("closerSimilar"),LAB_PX.n))*LAB_SCL,y1:MH},3);
   /* 쌍 이름: 선 가운데에서 수직으로 비켜 다른 쌍의 선과 반대쪽이 원래 자리. 겹치면 반대쪽 → 선을 따라 앞 · 뒤로 옮긴다 */
   const mid=e=>[(e[0][0]+e[1][0])/2,(e[0][1]+e[1][1])/2];
   const pairLab=(e,away,t,css)=>{
     let nx=-(e[1][1]-e[0][1]), ny=e[1][0]-e[0][0]; const l=Math.hypot(nx,ny)||1; nx/=l; ny/=l;
     const q=mid(e); if(away&&nx*(away[0]-q[0])+ny*(away[1]-q[1])>0){ nx=-nx; ny=-ny; }
-    const w=labW(t,12)*LAB_SCL, cand=[];
+    const w=labW(t,LAB_PX.n)*LAB_SCL, cand=[];
     for(const [dx,dy] of [[10,16],[30,34]]) for(const f of [0.5,0.32,0.68]) for(const s of [1,-1]){
       const px=e[0][0]+(e[1][0]-e[0][0])*f, py=e[0][1]+(e[1][1]-e[0][1])*f, x=px+s*nx*(w/2+dx), y=py+s*ny*dy;
       cand.push({x,y,b:labBox(x,y,t,LAB_PX.n,1,0,0.5,0.5)}); }
@@ -310,8 +308,7 @@ function mdsMap(st,mp){
 function emptyMap(st){
   const r=S.result, lv=liveView();
   let svg=[42,62,84].map(q=>`<circle cx="200" cy="205" r="${q*1.25}" fill="none" stroke="#dddbdc" stroke-width="1.4" stroke-dasharray="3 6"/>`).join("");
-  const labs=[`<span class="lab c" style="${pct(200,205)};color:#8a8789">${esc(L("emptyCenter"))}</span>`,
-              `<span class="lab c" style="${pct(200,48)};color:#625f62;white-space:normal;width:max-content;max-width:68%;text-align:center">${esc(L("emptyTop"))}</span>`];
+  const labs=[`<span class="lab c" style="${pct(200,205)};color:#625f62;font-weight:700">${esc(L("emptyCenter"))}</span>`];
   if(!lv&&r&&r.rec){ svg+=`<circle cx="388" cy="84" r="19" fill="#1f1d1e" fill-opacity="0.09"/><path d="${starPath(388,84)}" fill="#1f1d1e" stroke="#fff" stroke-width="1.5"/>`;
     labs.push(`<span class="lab star" style="${pct(406,108)};transform:translateX(-100%)">${esc(L("starNoPlace")(r.rec.label))}</span>`); }
   return {svg,labs:labs.join(""),leg:[],aria:L("ariaEmpty")};
@@ -330,17 +327,11 @@ ACT.sel=el=>setSel(+el.dataset.v||0);
 
 /* ── 오른쪽 칸: 차이를 표시할 선(dial) · 기준이 얼마나 되는지 · 감도 시연 또는 견본 · 알아 둘 것 ── */
 function dialHtml(pos){
-  const q=[0.2,0.5,0.85][pos+1], th=Math.PI-(q!=null?q:0.5)*Math.PI, kx=80+60*Math.cos(th), ky=90-60*Math.sin(th), ex=S.dial.example!==false;
+  const ex=S.dial.example!==false;
   const pills=[-1,0,1].map(p=>`<button class="${p===pos?"on":""}" aria-pressed="${p===pos}" data-act="dial" data-v="${p}" title="${esc(LF("dialTip")(nf(marginOf(p),2)))}">${esc(L(LVLKEY[String(p)]))}</button>`).join("");
-  return `<div class="dial"><span class="dialhead"><b>${esc(L("dialT"))}</b><span class="val">· ${esc(L("dialVal")(nf(marginOf(pos),2),ex))}</span></span>`+
-    `<div class="dialrow"><div class="dialarc">`+
-    `<svg width="150" height="92" viewBox="0 0 160 98" role="img" aria-label="${esc(L("dialAria"))}"><path d="M20,90 A60,60 0 0,1 140,90" fill="none" stroke="#ebe9ea" stroke-width="12" stroke-linecap="round"/>`+
-    `<path d="M20,90 A60,60 0 0,1 ${f1(kx)},${f1(ky)}" fill="none" stroke="#00a884" stroke-width="12" stroke-linecap="round"/>`+
-    `<circle cx="${f1(kx)}" cy="${f1(ky)}" r="8" fill="#fff" stroke="#00796b" stroke-width="3"/></svg>`+
-    `<div class="dialname">${esc(L(LVLKEY[String(pos)]))}</div></div>`+
-    `<div class="dialctl"><div class="lvls" role="group" aria-label="${esc(L("dialAria"))}">${pills}</div>`+
-    (ex?`<span class="chip ex" title="${esc(L("exTitle"))}">${esc(L("exChipDial"))}</span>`:"")+`</div></div>`+
-    `<span class="note">${esc(LF("dialNote"))}</span></div>`;
+  return `<div class="dial"><span class="dialhead" title="${esc(L("dialLong")+" — "+LF("dialNote"))}"><b>${esc(L("dialT"))}</b><span class="val">· ${esc(L("dialVal")(nf(marginOf(pos),2)))}</span></span>`+
+    `<div class="dialrow"><div class="lvls" role="group" aria-label="${esc(L("dialAria"))}">${pills}</div>`+
+    (ex?`<span class="kchip ex" title="${esc(L("exTitle"))}">${esc(L("exChipDial"))}</span>`:"")+`</div></div>`;
 }
 /* 서버가 dial 로 확정한다 (click). 답을 기다리는 동안 다시 누르면 그 자리도 보낸다 — 견주는 것은 확정된 자리가 아니라 마지막으로 보낸 자리다:
    보통 → 엄격 → 보통을 첫 답 전에 누르면 엄격만 가고 화면이 엄격에 남았다. 답은 보낸 순서대로 오므로 마지막 답이 마지막으로 누른 자리다 */
@@ -350,7 +341,8 @@ ACT.dial=el=>{ const p=+el.dataset.v; if(p===dialWant()) return; if(send({cmd:"d
 H.dial=function(m){ if(m.pos!=null) S.dial.pos=+m.pos; if(m.margins) S.dial.margins=m.margins;
   if(S.dialWant!=null&&(+m.pos===S.dialWant||Date.now()-S.dialAt>=DIAL_WAIT)) S.dialWant=null;
   S.lastToggle=0; renderAll(); };
-const nrow=(c,ic,t)=>`<div class="nrow ${c}"><i>${ic}</i><span>${esc(t)}</span></div>`;
+/* 알림 칩 하나: 짧은 말(k) + 올리면 뜨는 풀이(tip) */
+const nchip=(c,k,tip,ic)=>`<span class="kchip${c?" "+c:""}" title="${esc(tip)}">${ic||""}${esc(k)}</span>`;
 /* 나머지와 많이 다른 기준 하나(엔진 applied.outlier {label, take_id, t_s, ratio}) — 그 하나가 선의 높이를 정해 버린다.
    한 대 기준이면 그 녹음의 어느 10초(t_s = 그 시작. 이름에 이미 시각이 들어 있어 이름은 쓰지 않는다), 여러 대 기준이면 그 모터(t_s 없음) */
 function outlierTx(){
@@ -367,47 +359,51 @@ function tryHtml(){
      hold = 보류한 녹음(단추는 꺼진 채 그 말만) · error = 계산하지 못했다 · skipped = 계산 전에 다음 녹음이 시작돼 서버가 건너뛰었다(끝난 상태다 —
      그 녹음이 취소돼 이 결과로 돌아오면 서버가 다시 계산해 보내고, 그 사다리가 이것을 바꾼다). '계산하는 중' 은 아무 답도 아직 없을 때만이다 */
   const why=lad&&!lad.length?S.variants.reason:null; if(why==="samples"||why==="state") return "";
-  if(why==="short") return `<div class="cg try"><div class="h"><b>${esc(L("tryHead"))}</b></div><span class="note">${esc(L("tryShort"))}</span></div>`;
+  if(why==="short") return `<div class="cg try" title="${esc(L("tryShort"))}"><div class="h"><b>${esc(L("tryHead"))}</b><span>${esc(L("tryShortK"))}</span></div></div>`;
   const ins=have?lad.map(v=>varIn(v,S.dial.pos)):[], first=ins.indexOf(false), B=injBand(), from=have?ladderStart():null, r0=have?S.variants.r0:null;
   const head=have?(from.out?L("ladderAlready"):first>=0?L("ladderFrom")(sg(lad[first].db,0)+" dB"):ins.every(x=>x===true)?L("ladderAllIn"):L("ladderHold"))
                  :lv||!r?L("tryAfter"):isHeld(r)||why==="hold"?L("tryHeld"):why==="skipped"?L("trySkip"):lad&&!lad.length?L("tryFail"):L("tryWait");
   const chips=[`<button class="uchip pick${S.sel===0?" on":""}"${have?` data-act="sel" data-v="0" aria-pressed="${S.sel===0}"${fin(r0)?` title="${esc(L("selTip")(scoreTx(r0,!from.out)))}"`:""}`:" disabled"}>${esc(L("selOrig"))}</button>`]
-    .concat((have?lad:dbs.map(d=>({db:d}))).map((v,i)=>`<button class="uchip pick${S.sel===i+1?" on":""}${ins[i]===false?" out":ins[i]===null?" hold":""}"${have?` data-act="sel" data-v="${i+1}" aria-pressed="${S.sel===i+1}" title="${esc(mixHold(v)||L("selTip")(scoreTx(v.r,ins[i])))}"`:" disabled"}>${esc(sg(v.db,0)+" dB")}</button>`));
-  return `<div class="cg try"><div class="h"><b>${esc(L("tryHead"))}</b><span>${esc(head)}</span></div><div class="uchips" role="group" aria-label="${esc(L("tryHead"))}">${chips.join("")}</div>`+
-    `<span class="note">${esc(from&&from.only?L("tryOnlyNote")(scoreTx(r0,!from.out)):L("tryNote")(fmtBand(B[0],B[1])))}</span></div>`;
+    .concat((have?lad:dbs.map(d=>({db:d}))).map((v,i)=>`<button class="uchip pick${S.sel===i+1?" on":""}${ins[i]===false?" out":ins[i]===null?" hold":""}"${have?` data-act="sel" data-v="${i+1}" aria-pressed="${S.sel===i+1}" title="${esc(mixHold(v)||L("selTip")(scoreTx(v.r,ins[i])))}"`:" disabled"} aria-label="${esc(sg(v.db,0)+" dB")}">${esc(sg(v.db,0))}</button>`));
+  /* 풀이(무엇을 키우는가 · 섞은 변화는 실제 불량 소리와 다르다)는 이름에 올리면 뜬다 */
+  const tip=(from&&from.only?L("tryOnlyNote")(scoreTx(r0,!from.out)):L("tryNote")(fmtBand(B[0],B[1])))+"\n"+L("fixedInject");
+  return `<div class="cg try"><div class="h" title="${esc(tip)}"><b>${esc(L("tryHead"))}</b><span>${esc(head)}</span></div><div class="uchips" role="group" aria-label="${esc(L("tryHead"))}">${chips.join("")}<small>dB</small></div></div>`;
 }
 /* 선을 가장 엄격하게 두어도 안에 남는 견본인가 — 세 자리 모두에서 안(엔진이 반올림 전 값으로 정한 것) */
 const alwaysInside=x=>[-1,0,1].every(p=>varIn(x,p)===true);
 function samplesHtml(){
   const sp=S.setup||{}, l=appliedLists().samples, isOut=x=>varIn(x,S.dial.pos)===false;
-  let h=`<div class="cg"><div class="h"><b>${esc(L("cgFaults")(l.length))}</b><span>${esc(L("outCount")(l.filter(isOut).length))}</span></div><div class="uchips">`+
-    l.map(x=>`<span class="uchip${isOut(x)?" out":""}" title="${fin(x.r)?esc(L("scoreTip")(scoreTx(x.r,!isOut(x)))):""}">${esc(x.label)}</span>`).join("")+`</div></div>`;
-  /* 제안 문장은 'ok'(자리 있음)와 'none'(기준을 모두 안에 두며 견본을 가르는 자리 없음)에만. 가르지 못한 자리를 '가장 많이 가른다' 고 하지 않는다 */
-  const pr=sp.proposal||{};
-  if(pr.reason==="ok"&&pr.pos!=null) h+=nrow("",ICON.info,L("propOk")(L(LVLKEY[String(pr.pos)]),l.length));
-  else if(pr.reason==="none"||pr.reason==="no_split") h+=nrow("orange",ICON.warn,L("propNone")(l.length));
+  let h=`<div class="cg"><div class="h" title="${esc(L("fixedSamples"))}"><b>${esc(L("cgFaults")(l.length))}</b><span>${esc(L("outCount")(l.filter(isOut).length))}</span></div><div class="uchips">`+
+    l.map(x=>`<span class="uchip${isOut(x)?" out":""}" title="${fin(x.r)?esc(L("scoreTip")(scoreTx(x.r,!isOut(x)))):""}">${esc(x.label)}</span>`).join("")+`</div>`;
+  /* 제안은 'ok'(자리 있음)와 'none'(기준을 모두 안에 두며 견본을 가르는 자리 없음)에만. 가르지 못한 자리를 '가장 많이 가른다' 고 하지 않는다 */
+  const pr=sp.proposal||{}, ch=[];
+  if(pr.reason==="ok"&&pr.pos!=null) ch.push(nchip("",L("propOkK")(L(LVLKEY[String(pr.pos)])),L("propOk")(L(LVLKEY[String(pr.pos)]),l.length)));
+  else if(pr.reason==="none"||pr.reason==="no_split") ch.push(nchip("warn",L("propNoneK"),L("propNone")(l.length),ICON.warn));
   const always=l.filter(alwaysInside).map(x=>x.label);
-  if(always.length) h+=nrow("orange",ICON.warn,L("alwaysIn")(joinAnd(always)));
-  return h+`<span class="note">${esc(L("fixedSamples"))}</span>`;
+  if(always.length) ch.push(nchip("warn",L("alwaysInK")(always.length),L("alwaysIn")(joinAnd(always)),ICON.warn));
+  return h+(ch.length?`<div class="uchips">${ch.join("")}</div>`:"")+`</div>`;
 }
 function renderBottom(st){
   const el=$("mapBottom"), a=appl()||{}, n=nMotor(), nb=nBlock(), nf1=nSample();
   if(isRefState(st)){
-    let h=dialHtml(S.dial.pos)+`<div class="rechk"><span class="refn">${esc(L("refCount")(n,nWinRef(),nb))}${a.floored?" · "+`<span title="${esc(L("flooredTip"))}">${esc(L("floored"))}</span>`:""}</span>`;
+    /* 기준이 얼마나 되는지 — 한 가지 사실만: '정상 6대' / '한 대 60초'. 10초 단위 수와 알아 둘 것은 올리면 뜬다 */
+    const base=st==="base", many=appliedLists().normals.length>1, ot=outlierTx();
+    const tip=L("refCount")(n,nWinRef(),nb)+(base?"\n"+L(many?"noteOneMany":"noteOne"):"");
+    let h=dialHtml(S.dial.pos)+`<div class="rechk"><div class="fact" title="${esc(tip)}"><span>${esc(L("refK"))}</span><b>${esc(base?L("refOne")(nf(nb*ANA().win_s,0)):L("refMany")(n))}</b>`+
+      (a.floored?nchip("",L("floored"),L("flooredTip")):"")+(ot?nchip("warn",L("outlierK"),ot,ICON.warn):"")+`</div>`;
     h+=nf1?samplesHtml():tryHtml();
-    const ot=outlierTx(); if(ot) h+=nrow("amber",ICON.warn,ot);
-    else if(st==="base") h+=nrow("",ICON.info,L(appliedLists().normals.length>1?"noteOneMany":"noteOne"));
-    if(!nf1) h+=`<span class="note">${esc(L("fixedInject"))}</span>`;
     setCls(el,"bottom"); setHtml(el,h+`</div>`); return;
   }
-  const row=(k,tx,on)=>`<div class="steprow${on?" on":""}"><span class="num">${on?ICON.check:""}${esc(k)}</span><span>${esc(tx)}</span></div>`, T=TK(), s=nf(T.ref_s,0), m5=5;
+  /* 기준이 없는 상태: 셋업에서 무엇을 녹음하면 무엇이 열리는지 — 키워드 줄 넷까지. 풀이는 줄에 올리면 뜬다 */
+  const row=(k,to,on,tip)=>`<div class="steprow${on?" on":""}"${tip?` title="${esc(tip)}"`:""}><span class="num">${on?ICON.check:""}${esc(k)}</span>${to?`<span class="to">→ ${esc(to)}</span>`:""}</div>`, T=TK(), s=nf(T.ref_s,0), m5=5;
+  const one=row(L("stOne")(s),L("stOneTx")), many=row(L("stMany")(m5),L("stManyTx")), flt=row(L("stFault"),L("stFaultTx"));
   let h;
-  if(st==="s0") h=`<b>${esc(L("s0BottomT"))}</b>`+row(L("stNoise")(nf(T.noise_s,0)),L("stNoiseTx"),!!a.noise)+row(L("stOne")(s),L("stOneTx"))+row(L("stFew"),L("stFewTx"))+row(L("stMany")(m5),L("stManyTx"))+row(L("stFault"),L("stFaultTx"));
+  if(st==="s0") h=`<div class="dialhead"><b>${esc(L("setup"))}</b></div>`+one+many+flt+row(L("stNoise")(nf(T.noise_s,0)),"",!!a.noise,L("stNoiseTx"));
   else{
-    h=`<div class="dialhead"><b>${esc(L("dialT"))}</b><span class="note">${esc(L("dialLock"))}</span></div>`;
-    if(st==="diff") h+=n===1?row(L("stOneHave")(nb),L("stOneHaveTx")(Math.max(0,6-nb)),false)+row(L("stOne")(s),L("stOneTx"))+row(L("stMany")(m5),L("stManyTx"))
-                            :row(L("stFewHave")(n),L("stFewTx"),true)+row(L("stMany")(m5),L("stManyMore")(Math.max(0,m5-n)));
-    else h+=row(L("stOne")(s),L("stOneTx"))+row(L("stMany")(m5),L("stManyTx"))+`<span class="note">${esc(L("savedAsSamples")(nf1))}</span>`;
+    h=`<div class="dialhead" title="${esc(L("dialLock"))}"><b>${esc(L("dialT"))}</b><span class="kchip lock">${ICON.lock}${esc(L("lockK"))}</span></div>`;
+    if(st==="diff") h+=n===1?row(L("stOneHave")(nb),"",true,L("stOneHaveTx")(Math.max(0,6-nb)))+one+many
+                            :row(L("stFewHave")(n),L("stFewTx"),true)+row(L("stMany")(m5),L("stManyTx"),false,L("stManyMore")(Math.max(0,m5-n)));
+    else h+=row(L("cgFaults")(nf1),"",true,L("savedAsSamples")(nf1))+one+many;
   }
   setCls(el,"bottom col"); setHtml(el,h);
 }

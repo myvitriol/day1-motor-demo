@@ -193,14 +193,9 @@ const lastWin=()=>S.wins.length?S.wins[S.wins.length-1]:null;
 /* stream 10Hz 마다 바뀌는 글자만 (pill 은 paintHeader 가 한다) */
 function paintLiveText(){
   if(!liveView()||S.view!=="demo") return;
-  setText($("waveMeta"),liveMeta());
+  paintWaveMeta();
   if(document.getElementById("overVal")) paintOver(S.overNoiseDb);
   paintTrendNow();
-}
-function liveMeta(){
-  const tk=takeNow();
-  if(S.phase==="finishing") return L("mFinish");
-  return L("mListen")(nf(tk&&fin(tk.t_s)?tk.t_s:0,1),nf(tk&&fin(tk.target_s)?tk.target_s:targetOf(S.purpose),0));
 }
 
 function liveTick(dt){
@@ -219,7 +214,7 @@ function liveGeom(w){
 /* 파형 위의 글자 — 파형에 묻히지 않게 흰 바탕을 깐다. right = 그 x 에서 끝나게 */
 function waveTag(g,t,x,y,color,right){
   const tw=g.measureText(t).width; if(right) x-=tw;
-  g.fillStyle="rgba(255,255,255,.88)"; g.fillRect(x-4,y-10.5,tw+8,14); g.fillStyle=color; g.fillText(t,x,y); return tw;
+  g.fillStyle="rgba(255,255,255,.88)"; g.fillRect(x-4,y-12,tw+8,16); g.fillStyle=color; g.fillText(t,x,y); return tw;
 }
 function drawLiveWave(){
   const o=CW; if(!o||!o.w) return;
@@ -262,8 +257,8 @@ function drawLiveWave(){
     g.strokeStyle="#00796b"; g.lineWidth=1.5; g.setLineDash([4,4]);
     g.beginPath(); g.moveTo(xt,0); g.lineTo(xt,h); g.stroke(); g.setLineDash([]);
     /* 이름은 선의 오른쪽에. 막 시작해 자리가 없으면(오른쪽 끝의 '지금' 과 겹치면) 선과 '지금' 의 왼쪽에 */
-    g.font="700 11px "+ff; const t=L("capStart"), tw=g.measureText(t).width, lim=w-18-g.measureText(L("now")).width;
-    waveTag(g,t,xt+7+tw<lim?xt+7:Math.max(4,Math.min(xt-7,lim)-tw),12,"#00695c");
+    g.font="700 13px "+ff; const t=L("capStart"), tw=g.measureText(t).width, lim=w-18-g.measureText(L("now")).width;
+    waveTag(g,t,xt+7+tw<lim?xt+7:Math.max(4,Math.min(xt-7,lim)-tw),14,"#00695c");
   }
   /* 방금 잰 10초 단위 — 파형 아래에 그 구간을 괄호로 묶는다. 2.5초마다 새 단위가 오면 괄호가 오른쪽으로 옮겨 온다 */
   const lw=lastWin();
@@ -273,12 +268,12 @@ function drawLiveWave(){
       g.strokeStyle="#1f1d1e"; g.lineWidth=2; g.beginPath();
       if(a>0){ g.moveTo(xa,y-6); g.lineTo(xa,y); } else g.moveTo(xa,y);
       g.lineTo(xb,y); if(b<n) g.lineTo(xb,y-6); g.stroke();
-      const t=L("winMark")(ns(ANA().win_s)); g.font="700 11px "+ff; const tw=g.measureText(t).width, xm=clamp((xa+xb)/2-tw/2,2,w-tw-2);
+      const t=L("winMark")(ns(ANA().win_s)); g.font="700 13px "+ff; const tw=g.measureText(t).width, xm=clamp((xa+xb)/2-tw/2,2,w-tw-2);
       waveTag(g,t,xm,h-6.5,"#1f1d1e"); }
   }
   /* 오른쪽 끝 = 지금 */
   g.strokeStyle="#333132"; g.lineWidth=1.5; g.beginPath(); g.moveTo(w-.75,0); g.lineTo(w-.75,h); g.stroke();
-  g.font="700 11px "+ff; waveTag(g,L("now"),w-7,12,"#333132",true);
+  g.font="700 13px "+ff; waveTag(g,L("now"),w-7,14,"#333132",true);
 }
 
 function drawLiveSpec(){

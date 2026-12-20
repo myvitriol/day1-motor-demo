@@ -306,26 +306,27 @@ function progressTx(n,s){
   if(!n) return L(pur==="inspect"&&isRefState(appliedState())?"pgFirstV":"pgFirst")(s);
   return L("pgWins")(n);
 }
-/* 가운데 상태 pill — 상태 하나에 painter 하나 (click 의 badge()).
-   세 모습이 한눈에 갈린다: 듣기 시작(옅은 분홍 · 동그라미 또는 세모) · 듣는 중(꽉 찬 빨강 · 깜빡이는 네모 = 누르면 멈춤) ·
-   결과(옅은 분홍 · 이름과 '누르면 다시 듣는다'). 정리하는 몇 초는 청록에 도는 고리. */
+/* 가운데 상태 pill — 상태 하나에 painter 하나 (click 의 badge()). 글은 키워드만: '30초 듣기' · '듣는 중 16 / 30초' · '다시 듣기'.
+   세 모습이 한눈에 갈린다: 듣기 시작(옅은 분홍 · 동그라미 또는 세모) · 듣는 중(꽉 찬 빨강 · 깜빡이는 네모 = 누르면 멈춤 · 지난 초는 큰 숫자) ·
+   결과(옅은 분홍 · '다시 듣기'). 정리하는 몇 초는 청록에 도는 고리. 누르면 무슨 일이 생기는지는 올리면 뜬다(tip). */
 function pillInfo(){
   const ph=S.phase, pur=S.purpose||"inspect", r=S.result, file=fileDev(), tk=takeNow(), lv=liveView();
-  if(!online()||!S.hello) return {tone:"still",icon:"spin",text:S.hello&&!S.conn?L("lost"):L("connecting")};
-  if(S.view==="setup"&&!(lv&&pur!=="inspect")) return {tone:"still",icon:"set",text:L("pSetup")};
-  if(lv&&ph==="finishing") return {tone:"run",icon:"spin",text:L("pFinish")(pur),tip:L("pTipFinish")};
+  if(!online()||!S.hello){ const lost=S.hello&&!S.conn; return {tone:"still",icon:"spin",text:lost?L("lost"):L("connecting"),tip:lost?L("lostTip"):""}; }
+  if(S.view==="setup"&&!(lv&&pur!=="inspect")) return {tone:"still",icon:"set",text:L("pSetup"),tip:L("pSetupTip")};
+  if(lv&&ph==="finishing") return {tone:"run",icon:"spin",text:L("pFinish"),tip:L("pTipFinish")};
   if(lv){
-    const t=tk&&fin(tk.t_s)?+tk.t_s:0, d=tk&&fin(tk.target_s)?+tk.target_s:targetOf(pur), keep=keepable(tk);
-    const nMax=Math.max(1,Math.floor((d-ANA().win_s)/ANA().hop_s+1e-6)+1), say=(a,n,s)=>L("pListen")(pur,(tk&&tk.label)||"",nf(a,1),nf(d,0),progressTx(n,s));
-    /* wide: 이번 녹음에서 나올 수 있는 긴 글 — 그 폭을 미리 잡아 두어(#pillTx::after) 숫자 자릿수와 뒤쪽 말이 바뀌어도 pill 과 [취소] 가 움직이지 않는다 */
-    return {tone:"rec",icon:"stop",text:say(t,Math.max(S.wins.length,tk&&tk.n_win|0),firstIn()),wide:say(d,0,nf(ANA().win_s,0))+"\n"+say(d,nMax,0),
-            tip:keep?L(pur==="inspect"?"pTipKeep":"pTipKeepS")(Math.floor(+nf(t,1))):L("pTipDrop")(ns(keepMin(pur)))};
+    const t=tk&&fin(tk.t_s)?+tk.t_s:0, d=tk&&fin(tk.target_s)?+tk.target_s:targetOf(pur), keep=keepable(tk), lab=(tk&&tk.label)||"";
+    const prog=progressTx(Math.max(S.wins.length,tk&&tk.n_win|0),firstIn());
+    /* 지난 초(큰 숫자)는 목표 길이의 자릿수만큼 폭을 미리 잡아 둔다(--pw) — 숫자가 바뀌고 자릿수가 늘어도 pill 과 [취소] 가 움직이지 않는다 */
+    return {tone:"rec",icon:"stop",
+            html:`<span>${esc(L("pListen")(pur)+(lab&&pur!=="inspect"?" "+lab:""))}</span><b class="pn" style="--pw:${nf(d,0).length}">${esc(String(Math.floor(+nf(t,1))))}</b><span>${esc(L("pOf")(nf(d,0)))}</span>`,
+            tip:(keep?L(pur==="inspect"?"pTipKeep":"pTipKeepS")(Math.floor(+nf(t,1))):L("pTipDrop")(ns(keepMin(pur))))+(prog?" · "+prog:"")};
   }
-  if(S.device&&S.device.kind==="none") return {tone:"still",icon:"info",text:L("pNoSrc")};
-  if(isRefState(demoState())&&S.sel>0){ const v=curVariant(); if(v) return {tone:"try",icon:"try",text:L("pTry")(r&&r.rec?r.rec.label:"",sg(v.db,0)+" dB"),tip:L("pTipTry")}; }
+  if(S.device&&S.device.kind==="none") return {tone:"still",icon:"info",text:L("pNoSrc"),tip:L("pNoSrcTip")};
+  if(isRefState(demoState())&&S.sel>0){ const v=curVariant(); if(v) return {tone:"try",icon:"try",text:L("pTry")(sg(v.db,0)+" dB"),tip:L("pTipTry")}; }
   const icon=file?"play":"rec", tip=file?L("pTipFile"):L("pTipMic");
-  if(r&&r.rec) return {tone:"pause",icon,text:L(r.pending?"pAgain":"pDone")(r.rec.label,file),tip};
-  return {tone:"pause",icon,text:L("pStart")(file,nf(TK().inspect_s,0)),tip};
+  if(r&&r.rec) return {tone:"pause",icon,text:L("pDone"),tip};
+  return {tone:"pause",icon,text:L("pStart")(nf(targetOf("inspect"),0)),tip};
 }
 const isHeld=r=>!!(r&&r.verdict&&r.verdict.kind==="hold");
 /* 서버가 감도 시연(섞은 소리)을 계산해 보내는 결과인가 — 서버 조건과 같게: 기준이 있고 견본이 없는 상태의 검사 녹음(role test) ·
@@ -345,7 +346,7 @@ function paintPill(){
   const pi=pillInfo(), b=$("pill");
   setCls(b,"pill"+(pi.tone==="pause"?"":" "+pi.tone));
   setHtml($("pillIco"),ICON[pi.icon]||"");
-  setText($("pillTx"),pi.text); setAttr($("pillTx"),"data-w",pi.wide||null);
+  setHtml($("pillTx"),pi.html||esc(pi.text)); setAttr($("pillTx"),"data-w",pi.wide||null);
   setAttr(b,"title",pi.tip||"");
   const bc=$("bCancel");
   setText(bc,L("cancel")); setAttr(bc,"title",L("cancelTip"));
@@ -396,15 +397,16 @@ ACT.pill=()=>{
 };
 ACT.cancel=()=>{ if(asked()) cancelEarly(); else sendTake("cancel"); };
 
+/* 셋업 버튼의 상태 한 토막('정상 6대' · '기준 없음'). 판정이 언제 열리는지 같은 풀이는 올리면 뜬다(tip) */
 function setupBtnInfo(){
   const sp=S.setup, ap=appl(), st=appliedState(), n=nMotor(), f=nSample();
-  let tx, amber=true;
+  let tx, tip="", amber=true;
   if(st==="base"){ tx=L("sbBase")(nBlock()*ANA().win_s,f); amber=false; }
   else if(st==="range"){ tx=L("sbRange")(n,f); amber=false; }
-  else if(st==="diff") tx=n===1?L("sbOne")(nBlock()*ANA().win_s,f):L("sbFew")(n,f);
+  else if(st==="diff"){ tx=n===1?L("sbOne")(nBlock()*ANA().win_s,f):L("sbFew")(n,f); tip=n===1?L("sbTipOne")(nf(TK().ref_s,0)):L("sbTipFew"); }
   else if(st==="faults") tx=L("sbFaults")(f);
-  else tx=ap&&ap.noise?L("sbNoiseOnly"):L("sbNone");
-  return {tx,amber,dirty:!!(sp&&sp.dirty)};
+  else{ tx=L("sbNone"); if(ap&&ap.noise) tip=L("sbNoiseOnly"); }
+  return {tx,tip,amber,dirty:!!(sp&&sp.dirty)};
 }
 function paintHeader(){
   /* 장치 */
@@ -419,7 +421,7 @@ function paintHeader(){
     nm=srcLabel(src)||d.label||baseName(d.name)||L("fileSrc");     /* 예시면 파일 id + 설명(서버 label 은 N7 · F2 같은 번호) */
     sub=(src&&src.kind==="library"?L("subLib"):L("subEx"))(khz(d),fin(d.dur_s)?nf(d.dur_s,0):null);
   }else{ nm=d.label||d.name||L("mic"); sub=L("subMic")(khz(d)); }
-  setText($("devName"),nm); setText($("devSub"),sub);
+  setText($("devName"),nm); setText($("devSub"),sub); setAttr($("devBtn"),"title",sub==="–"?"":sub);      /* 둘째 줄(종류 · kHz · 길이)은 올리면 뜬다 */
   /* pill · 셋업 버튼 · 세션 · 카운터 — 10 Hz 로 불리므로 바뀐 것만 쓴다(setHtml · setText: 누르는 사이 버튼 안이 바뀌지 않게) */
   paintPill();
   /* 셋업 작업(적용 · 예시 시나리오 · 파일 넣기)이 도는 동안 셋업 버튼이 그 일을 알린다 — 눌렀는데 아무 일도 없어 보이지 않게 */
@@ -427,6 +429,7 @@ function paintHeader(){
   setCls(b,"setupbtn demo-only"+(bk?" busy":sb.amber?" amber":""));
   setHtml(b,(bk?ICON.spin:ICON.set)+esc(L("setup"))+`<span class="st">${esc(bk?busyTx(bk):sb.tx)}</span>`+
             (!bk&&sb.dirty?`<span class="dirty">${esc(L("sbDirty"))}</span>`:""));
+  setAttr(b,"title",bk?"":sb.tip);
   setHtml($("bBack"),ICON.back+esc(L("backDemo")));
   const mb=$("mapBusy"); if(mb){ setHidden(mb,!bk); if(bk) setHtml(mb,ICON.spinSm+esc(busyTx(bk))); }
   const ss=S.st&&fin(S.st.session_s)?S.st.session_s:null;
@@ -434,7 +437,7 @@ function paintHeader(){
     setText($("sess"),`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`); }
   const c=S.counts||{total:0,setup:0,inspect:0};
   setText($("cnt"),c.total|0);
-  setText($("cntTail"),L("tailCounts")(c.setup|0,c.inspect|0));
+  setAttr($("cntBox"),"title",L("tailCounts")(c.setup|0,c.inspect|0));      /* 나눠 센 것(셋업 · 검사)은 올리면 뜬다 */
 }
 const khz=d=>(((d&&d.sr)||(S.hello&&S.hello.sr)||48000)/1000)|0;
 /* 파일 소스의 출처 — 서버는 device.src(예시 · 외부 녹음 · 파일) · device.id · device.url 을 준다 */
@@ -494,12 +497,11 @@ function buildSrcMenu(){
     h+=`<button class="mi" data-act="dev" data-index="${x.index|0}"><span class="ck">${on?"✓":""}</span>${esc(x.name)}${x.hint?" ★":""} <span class="note">(${x.channels|0}ch)</span></button>`;
   }
   const ex=S.sources.examples||[];
-  h+=`<div class="sep"></div><div class="mh">${esc(L("mEx"))}</div>`;
-  if(!ex.length) h+=`<div class="none">${esc(L("mNoEx"))}</div>`;
-  else h+=`<div class="note">${esc(S.view==="setup"?L("mPickSetup"):L("mPickDemo"))}</div>`;
+  h+=`<div class="sep"></div><div class="mh" title="${esc(S.view==="setup"?L("mPickSetup"):L("mPickDemo"))}">${esc(L("mEx"))}</div>`;
+  if(!ex.length) h+=`<div class="none" title="${esc(L("mNoExTip"))}">${esc(L("mNoEx"))}</div>`;
   for(const [sc,key] of EX_GROUPS){
     const list=ex.filter(x=>x&&(sc===null?!(x.scene==="S"||x.scene==="M"):x.scene===sc)); if(!list.length) continue;
-    h+=`<div class="ms">${esc(L(key))}</div>`;
+    h+=`<div class="ms" title="${esc(L(key+"Tip"))}">${esc(L(key))}</div>`;
     for(const x of list){
       const on=d.kind==="file"&&src&&src.kind==="example"&&String(src.id)===String(x.id), tg=exTag(x);
       /* 'normal_07 · 정상' · 'fault_tick · 불량 · 탁탁' — 설명은 역할 색(정상 파랑 · 불량 주황) */
@@ -515,7 +517,7 @@ function buildSrcMenu(){
     const short=x.too_short?L("tooShort")(nf(TK().min_s,0)):null;      /* 틀어도 늘 버려지는 길이다 — 고르기 전에 알린다 */
     h+=`<button class="mi" data-act="src" data-kind="library" data-id="${esc(x.id)}"${whyAttr(short)}><span class="ck">${on?"✓":""}</span>${esc(x.label||x.name||x.id)}${short||fin(x.dur_s)?` <span class="note">(${esc(short||L("sec")(nf(x.dur_s,0)))})</span>`:""}</button>`;
   }
-  h+=`<div class="sep"></div><div class="mh">${esc(L("mPreset"))}</div><div class="note">${esc(L("mPresetNote"))}</div>`+
+  h+=`<div class="sep"></div><div class="mh" title="${esc(L("mPresetNote"))}">${esc(L("mPreset"))}</div>`+
      `<div class="row">${presetBtns()}</div>`;
   h+=`<div class="sep"></div><div class="row"><button data-act="sessReset">${esc(L("sessReset"))}</button>`+
      `<button data-act="lang">${LANG==="ko"?"English":"한국어"}</button></div>`;

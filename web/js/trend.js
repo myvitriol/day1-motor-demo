@@ -82,20 +82,21 @@ function scoreTx(r,inn){
 /* ── 그리기 ─────────────────────────────────────────────────── */
 const TR={w:0,h:0,x0:6,x1:0,dur:30,ro:null,pend:false};
 const trX=t=>TR.x0+(TR.x1-TR.x0)*clamp(t/TR.dur,0,1);
-/* 판정 줄에 들어가는 숫자들: 점수 · 1.0 이 되는 것(기준에서 가장 벗어난 것 또는 미리 정한 폭) · 지금 선. cur = 지금 점수(없으면 –), inn = 선 안인가 */
-function scoreHtml(cur,inn,v){
+/* 판정 줄에 들어가는 숫자들: 점수(큰 숫자) · 지금 선. 1.0 이 무엇인가(기준에서 가장 벗어난 것 또는 미리 정한 폭)는 올리면 뜬다.
+   cur = 지금 점수(없으면 –), inn = 선 안인가 */
+function scoreHtml(cur,inn){
   const far=farUnit(), m=marginOf(S.dial.pos);
-  return `<span class="scl"><span class="sc">${esc(v?L("scoreMix")(sg(v.db,0)+" dB"):L("score"))} <b>${esc(scoreTx(cur,inn))}</b></span>`+
-    `<span title="${esc(LF("scoreFarTip"))}">${esc(LF("scoreFar")(far&&!fixedWidth()?nf(far.r,far.r<0.995||far.r>=1.005?2:1):"1.0",far?far.name:""))}</span>`+
-    `<span class="mg">${esc(L("scoreLine")(nf(m,2)))}</span></span>`;
+  const tip=LF("scoreFar")(far&&!fixedWidth()?nf(far.r,far.r<0.995||far.r>=1.005?2:1):"1.0",far?far.name:"")+"\n"+LF("scoreFarTip");
+  return `<span class="vscore" title="${esc(tip)}"><span class="k">${esc(L("score"))}</span><b>${esc(scoreTx(cur,inn))}</b>`+
+    (m!=null?`<span class="ln">${esc(L("lineLab")(nf(m,2)))}</span>`:"")+`</span>`;
 }
 function renderTrend(st){
   const el=$("trend"); if(!el) return;
   /* 셋업 녹음을 듣는 동안에는 판정이 없다 — 점수 없이 개수만 */
   const D=trendData(st), ref=judged(st), v=curVariant(), m=marginOf(S.dial.pos), n=D.list.length;
   setText($("trT"),L(ref?"trT":"trTn"));
-  setText($("trN"),n||(D.lv&&!S.again)?L("cntWins")(n,D.nb):""); setAttr($("trN"),"title",n?L("cntTip"):"");
-  /* 아랫줄: 듣는 동안에는 조용히 해 달라는 안내, 결과에서는 선 밖 단위들의 때와 뺀 단위들의 까닭 */
+  setAttr($("trT"),"title",n||(D.lv&&!S.again)?L("cntWins")(n,D.nb)+(n?"\n"+L("cntTip"):""):"");
+  /* 그림에 올리면 뜨는 글: 듣는 동안에는 조용히 해 달라는 안내, 결과에서는 선 밖 단위들의 때와 뺀 단위들의 까닭 */
   let cap;
   if(D.lv) cap=L("capTrendQuiet");
   else if(!n) cap=S.result&&S.result.pending?L("tagAgain"):S.result&&S.result.rec?L("capTrendNone"):L(ref?"capTrendWait":"capTrendWaitN");
@@ -105,7 +106,7 @@ function renderTrend(st){
     if(bad.length) part.push(L("cntSkip")(bad.length,flagNames(bad)));
     cap=part.join(" · ")||L(ref?"capTrendRef":"capTrend_"+st);
   }
-  setText($("trCap"),cap); setAttr($("trCap"),"title",cap+"\n"+L(ref?"capTrendTip":"capTrendTipN"));      /* 좁은 창에서 뒤가 잘린 줄도 올려 보면 다 읽힌다 */
+  setAttr($("trPlot"),"title",cap+"\n"+L(ref?"capTrendTip":"capTrendTipN"));
   drawTrend(st,D,ref,v,m);
   paintTrendNow();
   watchTrend();
@@ -116,7 +117,7 @@ function trTip(w,ref,play){
   const a=ANA(), parts=[L("spanS")(ns(w.t),ns(w.t+a.win_s))];
   if(!w.ok) parts.push(L("tipSkip")(flagNames([w])));
   if(ref&&fin(w.r)) parts.push(L("score")+" "+scoreTx(w.r,winIn(w))+(w.ok?"":" "+L("tipNoVote")));
-  const ev=evidenceTx({r_emb:w.re,r_band:w.rb},true); if(ref&&ev) parts.push(ev);
+  const ev=evidenceTx({r_emb:w.re,r_band:w.rb}); if(ref&&ev) parts.push(ev);
   return parts.join(" · ")+(play?"\n"+L("tipPlay"):"");
 }
 function drawTrend(st,D,ref,v,m){
@@ -138,7 +139,7 @@ function drawTrend(st,D,ref,v,m){
     h+=`<line x1="${TR.x0}" y1="${f(Y(R_TEN))}" x2="${f(TR.x1)}" y2="${f(Y(R_TEN))}" stroke="#d9d6d8" stroke-width="1" stroke-dasharray="1 4"/>`+
        `<text x="${TR.x0+4}" y="${f(Y(R_TEN)+3.5)}" font-size="11" fill="#757274" style="paint-order:stroke" stroke="#fbfafb" stroke-width="4">${esc(L("times")(R_TEN))}</text>`+
        `<line x1="${TR.x0}" y1="${f(ym)}" x2="${f(TR.x1)}" y2="${f(ym)}" stroke="#00a884" stroke-width="2"/>`+
-       `<text x="${TR.x0+4}" y="${f(ym+11.5)}" font-size="11" font-weight="700" fill="#00695c" style="paint-order:stroke" stroke="#ebf5f2" stroke-width="3.5">${esc(L("lineLab")(nf(m,2)))}</text>`;      /* 이름은 선 아래에 — 위에 두면 낮은 창에서 10배 글자와 붙는다 */
+       `<text x="${TR.x0+4}" y="${f(ym+13.5)}" font-size="13" font-weight="700" fill="#00695c" style="paint-order:stroke" stroke="#ebf5f2" stroke-width="3.5">${esc(L("lineLab")(nf(m,2)))}</text>`;      /* 이름은 선 아래에 — 위에 두면 낮은 창에서 10배 글자와 붙는다 */
   }else h+=`<line x1="${TR.x0}" y1="${f((top+bot)/2)}" x2="${f(TR.x1)}" y2="${f((top+bot)/2)}" stroke="#d0cdcf" stroke-width="1"/>`;
   /* 모은 점수의 흐름 — 단위 점수들보다 굵게, 끝에 별(지도의 별과 같은 값). 보류였던 때에서 끊긴다. 혼자 남은 값은 작은 점으로 */
   if(!v) for(const s of D.run.segs) h+=s.length>1?`<polyline points="${s.map(p=>f(trX(p.x))+","+f(Y(p.r))).join(" ")}" fill="none" stroke="#1f1d1e" stroke-width="1.8" stroke-linejoin="round" stroke-opacity=".75"/>`
@@ -169,7 +170,8 @@ function paintTrendNow(){
   const s=lv&&S.phase==="listening"?firstIn():0, wait=lv&&!S.wins.length&&S.purpose!=="noise";
   setHidden(cd,!wait);
   if(wait&&S.again) setHtml(cd,`<b>${esc(L("tagAgain"))}</b>`);      /* 새 기준이 적용돼 지금까지의 단위들을 다시 재는 중(live.js dropWins) */
-  else if(wait) setHtml(cd,s>0?`<b>${esc(L(isRefState(appliedState())&&S.purpose==="inspect"?"cdFirstV":"cdFirst")(s))}</b><span>${esc(L("cdDrop")(nf(TK().min_s,0)))}</span>`:`<b>${esc(L("cdNow"))}</b>`);
+  else if(wait) setHtml(cd,s>0?`<b>${esc(L(isRefState(appliedState())&&S.purpose==="inspect"?"cdFirstV":"cdFirst")(s))}</b>`:`<b>${esc(L("cdNow"))}</b>`);
+  setAttr(cd,"title",wait&&!S.again&&s>0?L("cdDrop")(nf(TK().min_s,0)):"");
 }
 function watchTrend(){
   if(TR.ro||typeof ResizeObserver==="undefined") return;
