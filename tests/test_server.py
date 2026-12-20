@@ -25,6 +25,7 @@ import io
 import json
 import os
 import queue
+import re
 import signal
 import socket
 import subprocess
@@ -2593,6 +2594,14 @@ def server_real_time():
     s = Server(["--source", "file", "--file", "normal_07"])
     try:
         check("run.py answers", s.p.poll() is None, f"{s.start_s:.1f} s" if s.p.poll() is None else s.text()[-600:])
+        code, hd, page = s.get("/")
+        srcs = re.findall(r'<script src="([^"]+)"', page.decode("utf-8"))
+        got = [s.get("/" + u) for u in srcs]
+        check("the page names each script by its version and nothing is kept without asking", code == 200 and hd.get("Cache-Control") == "no-cache"
+              and len(srcs) >= 8 and all(re.fullmatch(r"js/[\w.-]+\.js\?v=[0-9a-f]+-[0-9a-f]+", u) for u in srcs)
+              and all(c == 200 and h.get("Cache-Control") == "no-cache" and len(b) > 200 for c, h, b in got), srcs[:2])
+        code, hd, _ = s.get("/" + srcs[0], headers={"If-None-Match": got[0][1].get("ETag") or ""}) if srcs else (0, {}, b"")
+        check("an unchanged script is answered with 304", code == 304 and hd.get("Cache-Control") == "no-cache", code)
         mine = lock.read_text().split("\n") if lock.exists() else [""]
         check("lock file: pid, port, python, command, start time, folder", mine[0] == str(s.p.pid) and mine[1] == str(s.port) and len(mine) >= 6
               and all(mine[2:5]) and mine[5] == str(ROOT.resolve()), mine)

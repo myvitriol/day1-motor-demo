@@ -804,7 +804,7 @@ def serve(args):
 
     import uvicorn
     from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-    from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+    from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
     from fastapi.staticfiles import StaticFiles
 
     from .audio import MicSource, NoSource, list_inputs
@@ -1063,12 +1063,28 @@ def serve(args):
     app = FastAPI(lifespan=lifespan)
 
     # ── HTTP ────────────────────────────────────────────────────
+    script_src = re.compile(r'(<script src=")(js/[A-Za-z0-9_.-]+\.js)(")')
+
+    def _stamped_index(p):
+        """index.html 의 script 주소마다 그 파일의 크기 · mtime 을 붙인다(`js/core.js?v=...`).
+
+        캐시 규칙이 안 적힌 script 를 브라우저는 몇 시간씩 다시 묻지 않고 쓴다 — git pull 뒤에 새로고침하면
+        새 index.html 에 옛 script 가 붙어 화면이 깨진다. 파일이 바뀌면 주소가 바뀌므로 옛 사본이 쓰일 수 없다."""
+        def stamp(m):
+            try:
+                st = (C.WEB_DIR / m.group(2)).stat()
+            except OSError:
+                return m.group(0)
+            return f"{m.group(1)}{m.group(2)}?v={st.st_size:x}-{st.st_mtime_ns // 1_000_000:x}{m.group(3)}"
+        return script_src.sub(stamp, p.read_text(encoding="utf-8"))
+
     @app.get("/")
     def index():
-        p = C.WEB_DIR / "index.html"
-        if not p.is_file():
+        try:
+            html = _stamped_index(C.WEB_DIR / "index.html")
+        except (OSError, ValueError):
             return PlainTextResponse("web/index.html is missing", status_code=503)
-        return FileResponse(p, headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     def _wav(data: bytes):
         return Response(data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
@@ -1199,8 +1215,15 @@ def serve(args):
             return _nf()
         return _ranged(data, request.headers.get("range"), "audio/wav")
 
-    app.mount("/js", StaticFiles(directory=C.WEB_DIR / "js", check_dir=False), name="js")
-    app.mount("/assets", StaticFiles(directory=C.WEB_DIR / "assets", check_dir=False), name="assets")
+    class WebFiles(StaticFiles):
+        """웹 파일은 쓸 때마다 서버에 다시 묻게 한다 — 안 바뀌었으면 304 로 끝난다."""
+        def file_response(self, *args, **kwargs):
+            resp = super().file_response(*args, **kwargs)
+            resp.headers.setdefault("Cache-Control", "no-cache")
+            return resp
+
+    app.mount("/js", WebFiles(directory=C.WEB_DIR / "js", check_dir=False), name="js")
+    app.mount("/assets", WebFiles(directory=C.WEB_DIR / "assets", check_dir=False), name="assets")
 
     # ── 입력 전환 (마이크 · 예시 · 외부 녹음) ──────────────────
     def _swap(old, want, then_start=False):
