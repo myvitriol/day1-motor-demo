@@ -50,8 +50,8 @@
   .dev{display:flex;flex-direction:column;align-items:flex-start;line-height:1.35;border:0;background:none;padding:2px 6px;
        margin:0 -6px;border-radius:8px;cursor:pointer;min-width:0;text-align:left}
   .dev:hover{background:var(--g1)}
-  .dev .nm{display:flex;align-items:center;gap:7px;font-weight:700;font-size:var(--fs-key);white-space:nowrap;max-width:300px;
-           overflow:hidden;text-overflow:ellipsis}
+  .dev .nm{display:flex;align-items:center;gap:7px;font-weight:700;font-size:var(--fs-key);white-space:nowrap;max-width:300px;min-width:0}
+  .dev .nm>#devName{min-width:0;overflow:hidden;text-overflow:ellipsis}      /* 긴 입력 이름은 이름만 줄인다 — 펼침 표시(caret)는 남는다 */
   .dev .nm .caret{flex:none;color:var(--tx2)}
   .dev .sub{font-family:var(--mono);font-size:12px;color:var(--tx2);white-space:nowrap}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--acc);flex:none}
@@ -143,9 +143,9 @@
   /* 셋업을 적용하는 동안(서버가 기준을 다시 계산한다) 카드 머리에 뜨는 글 — 줄 높이는 .sub 와 같아 카드가 움직이지 않는다 */
   .ch .busy{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-min);line-height:1.3;font-weight:700;color:var(--acctx)}
   .note{font-size:var(--fs-min);line-height:1.5;color:var(--tx2)}
-  /* 시간축을 쓰는 두 패널(파형 · 스펙트로그램)은 같은 왼쪽 64px · 같은 오른쪽 104px 를 쓴다 — 어긋나면 같은 시각이
-     서로 다른 x 에 그려진다(click 의 .plot.inset 원칙). 목업은 스펙트로그램이 104px 더 넓었다. */
-  .trow{display:grid;grid-template-columns:64px minmax(0,1fr) 104px;gap:8px;align-items:stretch}
+  /* 시간축을 쓰는 패널(파형 · 10초마다의 점수 · 스펙트로그램)은 같은 왼쪽 44px · 같은 오른쪽 36px 를 쓴다 — 어긋나면 같은 시각이
+     서로 다른 x 에 그려진다(click 의 .plot.inset 원칙). 왼쪽 칸 = 높은 음 · 낮은 음과 점수 띠의 눈금 이름, 오른쪽 칸 = 주파수 눈금 */
+  .trow{display:grid;grid-template-columns:44px minmax(0,1fr) 36px;gap:6px;align-items:stretch}
   .tleft{display:flex;flex-direction:column;justify-content:center;font-size:var(--fs-min);color:var(--tx2);line-height:1.35;min-width:0}
   .tleft b{font-weight:700;color:var(--tx)}
   .plot{position:relative;min-width:0}
@@ -154,14 +154,14 @@
   /* 점수 띠의 점 하나에 올리면 그 10초가 파형 · 스펙트로그램의 어디인지 덮어 보인다 */
   .uspan{position:absolute;top:0;bottom:0;background:rgba(0,168,132,.13);border:1.5px solid rgba(0,121,107,.6);border-radius:3px;pointer-events:none}
   .splot .uspan{background:rgba(255,255,255,.14);border-color:#fff}
-  /* 파형 오른쪽 칸: '방 소음 +21 dB' — 이름(점선 표식과 함께)과 큰 숫자. 글자는 흐름 안에 둔다(칸 높이가 글자보다 작아지지 않게) */
   .tright{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center}
-  .tright .ro{display:flex;flex-direction:column;gap:3px;line-height:1.1;min-width:0;padding-left:6px}
-  .tright .ro span{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-min);font-weight:700;color:var(--tx2);white-space:nowrap}
-  .tright .ro span i{width:14px;height:0;border-top:1.5px dashed var(--lock);flex:none}
-  .tright .ro b{font-family:var(--mono);font-size:var(--fs-num);font-weight:600;line-height:1;letter-spacing:-.05em;white-space:nowrap;color:var(--acctx)}
-  .tright .ro b small{font-family:var(--font);font-size:var(--fs-min);font-weight:700;letter-spacing:0;margin-left:4px}
-  .tright .ro.none b{color:var(--tx3)}
+  /* 파형 카드 머리 오른쪽 끝: '방 소음 +21 dB' 한 키워드(점선 표식 = 파형 위 방 소음 높이). 숫자도 잉크 색 — 판정 색이 아니다 */
+  .wnoise{flex:none;display:inline-flex;align-items:center;min-width:0}
+  .wnoise .wn{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-key);font-weight:500;color:var(--tx2);white-space:nowrap}
+  .wnoise .wn i{width:14px;height:0;border-top:1.5px dashed var(--lock);flex:none}
+  .wnoise .wn b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+  .wnoise .wn b small{font-size:inherit;font-weight:500;margin-left:3px}
+  .wnoise .wn.none b{color:var(--tx3)}
 
   /* five-axis panel — 그림 하나에 막대 다섯(축마다 제 색 · 세로 자 하나). 그림의 요소는 HTML 상자다: 자리(top · bottom · transform)를
      바꾸면 CSS transition 이 움직임을 만든다(Chrome · Safari 같다). */
@@ -171,7 +171,7 @@
   .axhead .chips{margin-left:auto;display:inline-flex;min-width:0}
   .axhead .chips .chip{min-width:0;max-width:100%;font-size:var(--fs-min);height:26px}
   .axct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .axchart{display:flex;flex-direction:column;height:230px;min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px)}
+  .axchart{display:flex;flex-direction:column;height:230px;min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px}
   .axplot{flex:1 1 0;min-height:0;padding:var(--axpt) 0 var(--axpb) var(--axg)}
   .axarea{position:relative;height:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   .axzlab{position:absolute;right:100%;margin-right:6px;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--tx2);white-space:nowrap}
@@ -185,45 +185,52 @@
   .axband{left:3%;right:3%;border-radius:6px;background:var(--g3)}
   .axzero{left:0;right:0;height:0;margin-top:-1px;border-top:1.5px solid var(--g6)}
   .axedge{left:4%;right:4%;height:1.5px;margin-top:-1px;background:repeating-linear-gradient(90deg,var(--tx2) 0 6px,transparent 6px 10px)}
-  .axctr{left:22%;right:22%;height:0;margin-top:-1px;border-top:2px solid var(--g6)}
+  .axctr{left:calc(50% - var(--axs));width:calc(var(--axbw) + 16px);height:0;margin-top:-1px;transform:translateX(-50%);border-top:2px solid var(--g6)}
+  /* 눈금만 있을 때: 칸마다 옅은 기둥(그 축 눈금의 전체) — 막대가 '제 눈금 위의 높이' 로 읽힌다(다섯 막대를 서로 견준 것이 아니다) */
+  .axtrk{left:calc(50% - var(--axs));width:var(--axbw);top:0;bottom:0;transform:translateX(-50%);border-radius:4px 4px 0 0;background:var(--axc);opacity:.13}
+  /* 10초 단위: 막대 오른쪽의 가는 세로 줄(가장 낮은 단위 – 가장 높은 단위) 위에 단위마다 점 하나 */
+  .axrng{width:2px;margin-left:-1px;border-radius:1px;background:var(--axc);opacity:.45}
   .axdots{left:0;right:0;top:0;bottom:0}
-  .axdot{position:absolute;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--card);animation:axin .3s ease-out}
-  .axdot::after{content:"";position:absolute;left:2px;top:2px;right:2px;bottom:2px;border-radius:50%;background:var(--axc);opacity:.45}
-  .axdot.h::after{background:var(--card);opacity:1;border:1.5px solid var(--g6);box-sizing:border-box}
-  .axdot.s{width:7px;height:7px;margin:-3.5px 0 0 -3.5px}      /* 단위가 많은 긴 녹음: 작게 · 흰 테두리도 얇게 */
-  .axdot.s::after{left:1px;top:1px;right:1px;bottom:1px}
+  .axdot{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--axc);opacity:.85;
+         box-shadow:0 0 0 1.25px var(--card);animation:axin .3s ease-out}
+  .axdot.s{width:5px;height:5px;margin:-2.5px 0 0 -2.5px;opacity:.4;box-shadow:none}      /* 단위가 많은 긴 녹음: 작고 옅게 — 겹친 곳이 진해진다 */
+  .axdot.new{opacity:1;z-index:1;box-shadow:0 0 0 1.5px var(--card),0 0 0 3px var(--ink)}      /* 듣는 동안 가장 새 단위 */
   @keyframes axin{from{opacity:0;transform:scale(.3)}}
-  .axbar{left:50%;width:var(--axbw);transform:translateX(-50%);background:var(--axc);border-radius:4px 4px 0 0;
+  .axbar{left:calc(50% - var(--axs));width:var(--axbw);transform:translateX(-50%);background:var(--axc);border-radius:4px 4px 0 0;
          transition:top .4s cubic-bezier(.2,.7,.2,1),bottom .4s cubic-bezier(.2,.7,.2,1),opacity .25s}
   .axbar.dn{border-radius:0 0 4px 4px}
   .axbar.early{background:linear-gradient(rgba(255,255,255,.45),rgba(255,255,255,.45)),var(--axc)}      /* 55 % 로 옅게 — 뒤의 띠 · 점선이 비치지 않게 흰색을 덮는다 */
   .axbar.off{opacity:0}
   .axbar.out{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
-  .axnow{left:50%;width:var(--axbw);height:3px;margin-top:-1.5px;transform:translateX(-50%);border-radius:2px;background:var(--ink);
+  .axnow{left:calc(50% - var(--axs));width:var(--axbw);height:3px;margin-top:-1.5px;transform:translateX(-50%);border-radius:2px;background:var(--ink);
          box-shadow:0 0 0 1.5px var(--card);transition:top .5s linear,opacity .2s}
   .axnow.off{opacity:0}
-  .axcmp{left:50%;width:calc(var(--axbw) + 12px);height:10px;margin-top:-5px;transform:translateX(-50%);box-sizing:border-box;border-radius:5px;
+  .axcmp{left:calc(50% - var(--axs));width:calc(var(--axbw) + 8px);height:10px;margin-top:-5px;transform:translateX(-50%);box-sizing:border-box;border-radius:5px;
          border:2px solid var(--tx2);background:var(--card);transition:top .4s cubic-bezier(.2,.7,.2,1)}
   .axcmp.f{border-color:var(--org)}
-  .axlab{left:50%;top:0;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;
+  .axlab{left:calc(50% - var(--axs));top:0;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;
          transition:transform .4s cubic-bezier(.2,.7,.2,1),opacity .25s}
   .axlab.off{opacity:0}
+  .axlab.nw{transition-duration:.5s,.25s;transition-timing-function:linear,ease}      /* 숫자가 '지금 1초' 줄에 붙어 있을 때: 그 줄과 같은 박자로 움직여 줄을 가로지르지 않는다 */
   .axz{font-size:var(--fs-key);font-weight:700;line-height:1;color:var(--ink);      /* 흰 테두리 — 띠 · 점 · 점선 위에서도 읽힌다 */
        text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,1.5px 0 0 #fff,-1.5px 0 0 #fff,0 1.5px 0 #fff,0 -1.5px 0 #fff,1px 1px 0 #fff,-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff}
-  .axz i{font-style:normal;font-size:max(.75em,11px);margin-left:1px;color:var(--tx2)}
+  .axz i{font-style:normal;font-size:max(.75em,13px);margin-left:1px;color:var(--tx2)}
   .axlab.big .axz{font-size:var(--fs-title)}      /* 선 밖 · 눈금만 있을 때: 한 단계 크게 */
   .axlab.early .axz{color:var(--tx2)}
   .outtag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--orgsolid);
           font-size:var(--fs-min);font-weight:700;line-height:1;color:#fff;white-space:nowrap}
-  .axfoot{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:5px 0 0 var(--axg)}
-  .axn{display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 3px;cursor:help}
-  .axn b{display:flex;align-items:center;gap:6px;max-width:100%;font-size:var(--fs-key);font-weight:700;line-height:1.3;color:var(--ink);white-space:nowrap}
+  /* 그림 아래 세 줄(이름 · (feature, 단위) · 값)은 칸끼리 같은 줄에 선다: 줄마다 grid 의 한 행(.axn 은 상자 없이 title 만 준다) */
+  .axfoot{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;padding:5px 0 0 var(--axg)}
+  .axn{display:contents;cursor:help}
+  .axn>*{min-width:0;padding:0 3px;text-align:center}
+  .axn b{grid-row:1;display:flex;align-items:center;justify-content:center;gap:6px;font-size:var(--fs-key);font-weight:700;line-height:1.3;color:var(--ink);white-space:nowrap}
   .axn b>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .axsw{flex:none;width:10px;height:10px;border-radius:3px;background:var(--axc)}
-  .axv{max-width:100%;min-height:1.4em;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:var(--fs-min);line-height:1.4;color:var(--tx2);white-space:nowrap}
+  .axf{grid-row:2;overflow:hidden;text-overflow:ellipsis;font-size:var(--axff,var(--fs-min));line-height:1.3;color:var(--tx2);white-space:nowrap}      /* 한 줄 — 글자 크기는 칸 폭에 맞춰 그림이 정한다(--axff) */
+  .axv{grid-row:3;min-height:1.4em;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:var(--fs-min);line-height:1.4;color:var(--tx);white-space:nowrap}
   .axv.early{color:var(--tx3)}
   .axv:empty{display:none}
-  .axleg{display:flex;align-items:center;gap:16px;min-height:20px;overflow:hidden;font-size:var(--fs-min);line-height:1.3;color:var(--tx2);white-space:nowrap}
+  .axleg{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;min-height:20px;overflow:hidden;font-size:var(--fs-min);line-height:1.3;color:var(--tx2);white-space:nowrap}
   .axleg>span{display:inline-flex;align-items:center;gap:6px;cursor:help}
   .axmk.mk{display:inline-flex;align-items:flex-end;gap:1px;height:12px}
   .axmk i{width:3px;border-radius:1px 1px 0 0}
@@ -232,6 +239,13 @@
   .axpanel.tight .axchart{--axpt:24px}
   .axpanel.tight .axlab.big .axz,.axpanel.narrow .axlab.big .axz{font-size:var(--fs-key)}
   .axpanel.narrow .axsw{display:none}
+  .axpanel.narrow .axn>*{padding:0 1px}
+  .axpanel.narrow .axleg{column-gap:12px}
+  /* 좁고 높은 칸(지도 옆): '밖' 표시를 숫자 아래로 — 숫자는 큰 글자 그대로, 칸 폭을 넘지 않는다. 그만큼 위아래 여백을 둔다 */
+  .axpanel.narrow:not(.tight) .axchart{--axpt:44px;--axpb:12px}
+  .axpanel.narrow:not(.tight) .axlab.o{flex-direction:column;gap:2px}
+  .axpanel.narrow:not(.tight) .axlab.o .axz{font-size:var(--fs-title)}
+  .axpanel.narrow:not(.tight) .axlab.o .outtag{height:18px}
   @media (prefers-reduced-motion:reduce){ .axbar,.axnow,.axcmp,.axlab{transition:none} .axdot{animation:none} }
   .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);
         font-weight:700;white-space:nowrap;background:var(--g2);color:var(--tx)}
@@ -241,30 +255,40 @@
   .mk{display:inline-block;flex:none}
   /* 키워드 칩 — 판정 줄 · 카드 머리 · 오른쪽 칸의 짧은 표시(잠정 · 예시 기준 · 밖인 축 · 근거 …). 한 줄, 자리가 모자라면 뒤를 줄인다 */
   .kchip{display:inline-block;flex:0 1 auto;min-width:0;height:26px;line-height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);font-weight:500;
-         white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:var(--tx);border:1px solid var(--g4);vertical-align:middle}
+         white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--g2);color:var(--tx);border:1px solid transparent;vertical-align:middle}
+  .vstrip .kchip{background:rgba(255,255,255,.78)}      /* 판정 상자(옅은 상태 색) 위에서는 흰 바탕 */
   .kchip b{font-weight:700}
   .kchip.b{font-weight:700}
   .kchip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
   .kchip em{font-style:normal;font-weight:700;margin-left:6px}
   .kchip svg{vertical-align:-2px;margin-right:4px}
-  .kchip.prov{border:1.5px solid var(--g6);color:var(--tx2);font-weight:700}
+  .kchip.prov{background:var(--ambsoft);color:var(--amb);border-color:transparent;font-weight:700}      /* 잠정 = 예시 기준과 같은 호박색 */
   .kchip.ex{background:var(--ambsoft);color:var(--amb);border-color:transparent;font-weight:700}
-  .kchip.warn{background:var(--ambsoft2);color:var(--amb);border-color:var(--ambline);font-weight:700}
+  .kchip.warn{background:var(--ambsoft2);color:var(--amb);border-color:var(--ambline);font-weight:700;white-space:nowrap;line-height:24px}      /* 머리 경고 줄(.warn)의 줄바꿈 · 줄 높이가 칩에 번지지 않게 */
   .kchip.try,.kchip.live{background:var(--blusoft);color:var(--blutx);border-color:transparent;font-weight:700}
   .kchip.lock{background:var(--g2);color:var(--tx2);border-color:transparent;font-weight:700}
 
   /* spectrogram card */
-  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-  .seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:var(--g2)}
+  .tools{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 12px;min-width:0}
+  .seg{display:inline-flex;flex-wrap:nowrap;flex:0 1 auto;min-width:0;gap:2px;padding:3px;border-radius:10px;background:var(--g2)}
   .seg button{min-height:32px;padding:0 12px;border:0;border-radius:8px;font-size:var(--fs-key);cursor:pointer;background:transparent;
-              color:var(--tx2);font-weight:400;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+              color:var(--tx2);font-weight:400;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+              flex:0 1 auto;min-width:3.2em}
+  .seg button>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .seg button.on{flex-shrink:.35}      /* 고른 탭은 덜 줄어든다 */
+  .seg button>svg{flex:none}
   .seg button.on{background:#fff;color:var(--tx);font-weight:700;box-shadow:0 1px 2px rgba(51,49,50,.16)}
   .seg button:disabled{cursor:not-allowed}
   .seg.live button{cursor:default}
-  /* 듣기 단추 둘: 녹음 통째로(처음부터 끝까지) · 번갈아 듣기(A/B 등). 탭 오른쪽에 붙고, 자리가 모자라면 둘이 같이 다음 줄로 */
-  .lbtns{margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
-  /* 자리가 모자라 다음 줄로 넘어갈 때(result.js fitTools): '녹음 듣기' 는 아이콘만 */
+  /* 듣기 단추 둘: 녹음 통째로(처음부터 끝까지) · 번갈아 듣기(A/B 등). 탭과 같은 줄 오른쪽 끝(줄바꿈 없음) */
+  .lbtns{margin-left:auto;flex:none;display:inline-flex;flex-wrap:nowrap;justify-content:flex-end;gap:6px}
+  /* 탭이 '…' 로 줄어들 만큼 자리가 모자라면(result.js fitTools): '듣기' 는 아이콘만 */
   .lbtns.tight #bWhole>span:last-child{display:none}
+  /* 그래도 모자라면 'A/B' 뒤의 대역 · 이름(.t2), 다음은 탭의 녹음 이름(.t3)을 빼고, 마지막으로 탭을 촘촘하게(.t4) */
+  .tools em{font-style:normal}
+  .tools.t2 #bListen .ll{display:none}
+  .tools.t3 .seg .tl{display:none}
+  .tools.t4 .seg button{padding:0 7px;font-size:var(--fs-min)}
   .lbtns.tight #bWhole{padding:0 11px}
   .listen{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:10px;
           border:1px solid var(--g4);background:#fff;font-size:var(--fs-key);font-weight:700;cursor:pointer;white-space:nowrap}
@@ -302,7 +326,8 @@
   /* 섞은 소리: 키운 대역(3–7 kHz)의 막대와 키운 양 — 눈금 글자(왼쪽 4px)의 오른쪽 */
   .fax .inj{position:absolute;left:30px;width:4px;border-radius:2px;background:var(--ink);top:calc(var(--y0)*100%);height:calc((var(--y1) - var(--y0))*100%);min-height:6px}
   .fax.cut .inj{top:calc(var(--y0)*(100% - 17px));height:calc((var(--y1) - var(--y0))*(100% - 17px))}
-  .fax .injt{position:absolute;left:38px;top:calc(var(--y)*100%);transform:translateY(-50%);font-family:var(--mono);font-size:var(--fs-min);font-weight:700;color:var(--tx);white-space:nowrap}
+  .fax .injt{position:absolute;right:calc(100% + 4px);z-index:2;top:calc(var(--y)*100%);transform:translateY(-50%);padding:1px 6px;border-radius:6px;background:#fff;
+             box-shadow:0 1px 3px rgba(0,0,0,.25);font-family:var(--mono);font-size:var(--fs-min);font-weight:700;color:var(--tx);white-space:nowrap}      /* 오른쪽 칸이 좁아 그림의 오른쪽 끝에 얹는다 */
   .fax.cut .injt{top:calc(var(--y)*(100% - 17px))}
   .sbox{position:absolute;border:2px dashed #fff;border-radius:10px;pointer-events:none}
   .slab{position:absolute;padding:4px 12px;border-radius:8px;background:#fff;font-size:var(--fs-key);font-weight:700;color:var(--tx);
@@ -320,44 +345,47 @@
   .leg .grad{width:84px;height:8px;border-radius:4px;background:linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)}
   .leg .sw{width:14px;height:10px;border-radius:2px;display:inline-block}
 
-  /* map card */
-  /* 판정 줄(카드 전체 폭) = 이 화면의 주인공. 문장은 없다: 윗줄 = 판정 낱말(가장 큰 글자, 상태 색) · 점수(큰 숫자) · 지금 선,
-     아랫줄 = 키워드 칩(밖인 축 · 근거 두 조각 · 잠정 같은 알림). 뜻을 푸는 문장은 판정 낱말에 올리면 뜬다(title).
-     모든 상태가 같은 두 줄 자리를 쓴다 — 듣는 동안 글이 바뀌어도 아래 그림이 움직이지 않게 */
-  .vstrip{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:10px 14px;border-radius:12px;background:var(--g1);min-width:0}
+  /* map card — 오른쪽 카드 = 판정과 그 까닭: 판정 상자 → 기준 · 감도 시연 한 줄 → 소리 5축 | 소리의 지도(나란히, 같은 높이) */
+  /* 판정 상자(카드 전체 폭) = 이 화면의 주인공. 문장은 없다: 왼쪽 윗줄 = 판정 낱말(가장 큰 글자, 상태 색), 아랫줄 = 키워드 칩(밖인 축 ·
+     근거 두 조각 · 잠정 같은 알림). 오른쪽 윗줄 = 점수(큰 숫자) · 지금 선, 아랫줄 = 선의 세 자리(느슨 · 보통 · 엄격).
+     뜻을 푸는 문장은 판정 낱말에 올리면 뜬다(title). 모든 상태가 같은 두 줄 자리를 쓴다 — 듣는 동안 글이 바뀌어도 아래 그림이 움직이지 않게 */
+  .vstrip{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main score" "chips dial";align-items:center;align-content:center;
+          gap:6px 16px;padding:10px 16px;border-radius:12px;background:var(--g1);min-width:0}
+  .vstrip.solo{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "chips"}      /* 점수 · 선이 없는 상태(기준 없음 · 차이만 · 견본만) */
   .vstrip.in{background:var(--accsoft)}
   .vstrip.out{background:var(--orgsoft)}
   .vstrip.hold{background:var(--ambsoft2)}
-  .vstrip.prov,.vstrip.try{background:#fff;box-shadow:inset 0 0 0 1.5px var(--g4)}      /* 잠정(겹치지 않는 10초가 둘 모이기 전) · 섞은 소리 — 옅게 */
-  .vmain{display:flex;align-items:center;gap:6px 16px;min-width:0}
+  .vstrip.prov,.vstrip.try{background:var(--g1)}      /* 잠정(겹치지 않는 10초가 둘 모이기 전) · 섞은 소리 — 상태 색 없이 옅게 */
+  .vmain{grid-area:main;display:flex;align-items:center;gap:6px 16px;min-width:0}
   /* 판정 낱말 — 긴 글(영어)은 줄에 들어가게 result.js fitHero 가 --hk 로 줄인다 */
   .hero{flex:0 1 auto;min-width:0;font-size:calc(var(--fs-hero)*var(--hk,1));font-weight:800;line-height:1.14;letter-spacing:-.025em;white-space:nowrap;color:var(--tx2)}
   .hero.in{color:var(--acctx)} .hero.out{color:var(--orgsolid)} .hero.hold{color:var(--amb)}
   .hero svg{width:.62em;height:.62em;margin-right:.18em;vertical-align:-.04em}
-  .vscore{margin-left:auto;flex:none;display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap}
+  .vscore{grid-area:score;justify-self:end;display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap}
   .vscore .k{font-size:var(--fs-key);font-weight:700;color:var(--tx2)}
   .vscore b{font-family:var(--mono);font-size:var(--fs-num);font-weight:600;line-height:1;letter-spacing:-.03em;color:var(--ink)}
   .vstrip.out:not(.prov) .vscore b{color:var(--orgsolid)}
   .vscore .ln{font-size:var(--fs-min);font-weight:700;color:var(--acctx)}
-  .vchips{display:flex;align-items:center;gap:6px;min-width:0;min-height:26px;overflow:hidden}
+  .vchips{grid-area:chips;display:flex;align-items:center;gap:6px;min-width:0;min-height:26px;overflow:hidden}
+  .vdial{grid-area:dial;justify-self:end;display:flex;align-items:center;min-width:0}
   .vchips:empty{display:none}
   .vchips .kchip{flex:none}
   .vchips .axall{display:none} .vchips .axall i{margin-right:3px} .vchips .axall i:last-of-type{margin-right:6px}
   .vchips.k1 .hz{display:none}
   .vchips.k2 .axc{display:none} .vchips.k2 .axall{display:inline-block}
-  .vchips.k3 .kchip.ex{display:none}
   .vchips.k4 .kchip{flex:0 1 auto}      /* 칩이 없는 상태(기준 없음 · 판정 잠금)는 큰 글자가 줄 가운데에 온다 */
-  /* 10초마다의 점수 띠: 제목 / 그림(선 이름만). 읽는 법 · 개수는 올리면 뜬다. 그림은 trend.js 가 칸 크기에 맞춰 그린다 */
+  /* 10초마다의 점수 띠(파형 바로 아래, 같은 시간 격자 .trow 의 가운데 칸 — 결과에서는 파형과 같은 x 가 같은 초다): 제목 / 그림.
+     눈금 이름(10배 · 선)은 왼쪽 칸에 둔다. 읽는 법 · 개수는 올리면 뜬다. 그림은 trend.js 가 칸 크기에 맞춰 그린다 */
   .trend{display:flex;flex-direction:column;gap:2px;min-width:0;flex:none}
-  .trh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-height:20px;font-size:var(--fs-key);line-height:1.3}
+  .trh{display:flex;align-items:baseline;gap:10px;min-height:20px;font-size:var(--fs-key);line-height:1.3}
   .trh b{font-weight:700;white-space:nowrap}
   .trplot{position:relative;height:84px;min-width:0}
   #trSvg{position:absolute;inset:0}
   #trSvg svg{display:block;overflow:visible}
   .trfill,.trnow,.trcount{position:absolute;pointer-events:none}
-  .trfill{left:6px;top:5px;bottom:15px;background:rgba(31,29,30,.055);border-radius:4px 0 0 4px}      /* 자리 숫자는 trend.js 의 TR.x0 · top · bot 과 같다 */
+  .trfill{left:0;top:5px;bottom:15px;background:rgba(31,29,30,.055);border-radius:4px 0 0 4px}      /* 자리 숫자는 trend.js 의 TR.x0 · top · bot 과 같다 */
   .trnow{top:3px;bottom:13px;width:0;margin-left:-1px;border-left:2px solid var(--tx)}
-  .trcount{left:6px;right:8px;top:5px;bottom:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:var(--fs-min);line-height:1.35;color:var(--tx2)}
+  .trcount{left:0;right:0;top:5px;bottom:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:var(--fs-min);line-height:1.35;color:var(--tx2)}
   .trcount b{font-size:var(--fs-key);color:var(--tx);font-variant-numeric:tabular-nums}
   .trcount b{background:rgba(255,255,255,.86);border-radius:4px;padding:0 6px;white-space:nowrap}
   .hit{outline:none}
@@ -367,9 +395,11 @@
   .cta{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;background:var(--accsolid);
        color:#fff;font-size:var(--fs-key);font-weight:700;border:0;cursor:pointer;white-space:nowrap}
   .cta:hover{filter:brightness(1.08)}
-  /* 지도 카드 몸통: 왼쪽 = 점수 띠 · 지도 · 범례 · 설명, 오른쪽(좁으면 아래) = 차이를 표시할 선 · 기준 · 감도 시연 또는 견본 */
-  .mapbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px 22px;align-items:start}
-  .mapcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+  /* 카드 몸통: 소리 5축(넓은 쪽) | 소리의 지도 — 같은 윗선 · 같은 높이, 좁으면 아래로. 사이는 옅은 세로줄 하나 */
+  .mapbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px 24px;align-items:stretch}
+  #mapCard .axpanel{border-top:0;padding-top:0;min-width:0}
+  .mapcol{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .mapcol::before{content:"";position:absolute;left:-12px;top:2px;bottom:2px;border-left:1px solid var(--hair)}
   .mapslot{display:flex;justify-content:center;min-width:0}
   .mapframe{position:relative;width:100%;max-width:480px;aspect-ratio:460/380;margin:0 auto}
   .mapframe svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -391,47 +421,53 @@
   .lab.nowlab{transform:translate(-50%,-50%);font-size:13px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accsolid);
               color:#fff;text-shadow:none;z-index:2}
   /* 범례 = 표식 한 줄 + 한 낱말씩 */
-  .mlegend{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 14px;min-height:20px;font-size:var(--fs-min);font-weight:500;color:var(--tx2);overflow:hidden}
+  .mlegend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:20px;font-size:var(--fs-min);font-weight:500;color:var(--tx2)}      /* 자리가 모자라면 낱말을 자르지 않고 다음 줄로 */
   .mlegend>span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
   .pairs{display:flex;flex-wrap:wrap;gap:8px}
   .pairs.keep{min-height:40px}      /* 듣는 동안 단추를 숨겨도 줄의 자리는 남긴다 */
   .pbtn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:10px;font-size:var(--fs-key);font-weight:700;
-        cursor:pointer;background:#fff;color:var(--tx);border:1px solid var(--g4);white-space:nowrap}
-  .pbtn.sel{background:var(--accsoft);color:var(--acctx);border-color:var(--acc)}
-  .bottom{border-top:1px solid var(--hair);padding-top:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
-  .bottom.col{gap:10px}
-  /* 선(dial): '선 · 1.25배' + 세 자리 단추(느슨 · 보통 · 엄격) + '예시 기준' 칩. 읽는 법은 올리면 뜬다 */
-  .dial{display:flex;flex-direction:column;align-items:stretch;gap:8px}
-  .dialhead{align-self:flex-start;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:var(--fs-title);line-height:1.2}
-  .dialhead b{font-weight:700}
-  .dialhead .val{font-weight:700;color:var(--acctx);font-variant-numeric:tabular-nums}
-  .dialrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
-  .lvls{display:flex;gap:4px}
-  .lvls button{min-height:34px;padding:0 14px;border-radius:999px;font-size:var(--fs-key);cursor:pointer;background:#fff;border:1px solid var(--g4);font-weight:500;white-space:nowrap}
-  .lvls button.on{background:var(--accsolid);color:#fff;border-color:var(--accsolid);font-weight:700}
-  .rechk{min-width:0;display:flex;flex-direction:column;gap:12px}
-  /* 기준 한 줄: '기준 · 정상 6대' */
-  .fact{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:var(--fs-key);line-height:1.3}
+        cursor:pointer;background:var(--g2);color:var(--tx);border:1px solid transparent;white-space:nowrap}
+  .pbtn:hover{background:var(--g3)}
+  .pbtn>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .pbtn.sel{background:var(--accsoft);color:var(--acctx)}
+  /* 판정 상자 바로 아래 한 줄(줄바꿈 없음): 기준(정상 6대 · 예시 기준) · 감도 시연(원래 +3 +6 +10 dB · 몇 dB 부터 밖) 또는 불량 견본.
+     자리가 모자라면 뒤쪽 글이 '…' 로 줄고, 다 쓴 말은 올리면 뜬다. 기준이 없는 상태는 셋업 키워드 칩들(자리가 모자라면 다음 줄로) */
+  .bottom{display:flex;flex-wrap:nowrap;align-items:center;gap:8px 24px;min-height:36px;padding:0;min-width:0;overflow:hidden}      /* 왼쪽 끝 = 아래 두 칸의 머리와 같은 선 */
+  .bottom.col{flex-wrap:wrap;gap:6px 8px}
+  .bottom .grp{flex:none;display:inline-flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+  .bottom .grp>b,.bottom .cg>b{flex:none;font-size:var(--fs-key);font-weight:700;color:var(--ink);white-space:nowrap}
+  /* 한 줄이 넘치면(map.js fitBottom) '기준' 이름표부터(b1), 다음은 견본 묶음의 '선 밖 N대'(주황 칩이 이미 말한다 — b2) 뺀다 */
+  .bottom.b1 .fact>span:first-child{display:none}
+  .bottom.b2 .cg.smp .cgs{display:none}
+  /* 세 자리 단추(느슨 · 보통 · 엄격)와 감도 시연 단추 = 스펙트로그램 탭과 같은 모양(옅은 바탕 위, 고른 것만 흰색) */
+  .lvls{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:rgba(31,29,30,.07)}
+  .lvls button{min-height:30px;padding:0 13px;border:0;border-radius:8px;font-size:var(--fs-key);cursor:pointer;background:transparent;color:var(--tx2);font-weight:500;white-space:nowrap}
+  .lvls button:hover:not(.on){color:var(--ink)}
+  .lvls button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(51,49,50,.18)}
+  /* 기준: '기준 정상 6대' */
+  .fact{flex:none;display:inline-flex;align-items:center;gap:6px 8px;font-size:var(--fs-key);line-height:1.3;white-space:nowrap}
   .fact>span:first-child{font-size:var(--fs-min);font-weight:700;color:var(--tx2)}
   .fact b{font-weight:700}
-  .cg{display:flex;flex-direction:column;gap:6px}
-  .cg .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-key)}
-  .cg .h b{font-weight:700;flex:none;white-space:nowrap} .cg .h span{font-size:var(--fs-min);font-weight:700;color:var(--tx2);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .uchips{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+  .fact .kchip{flex:none}
+  .cg{flex:0 1 auto;display:flex;align-items:center;gap:8px;min-width:0}
+  .cg .cgs{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-min);font-weight:700;color:var(--tx2)}
+  .cg .kchip{flex:0 1 auto}
+  .uchips{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;flex:none}
   .uchips>small{font-size:var(--fs-min);color:var(--tx2);margin-left:2px}
-  .uchip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border-radius:8px;font-size:var(--fs-min);white-space:nowrap;
-         font-weight:500;background:#fff;color:var(--tx);border:1px solid var(--g4)}
-  .uchip.out{font-weight:700;background:var(--orgsolid);color:#fff;border-color:var(--orgsolid)}
-  /* 감도 시연 고르기(단추): 선 밖으로 나가는 것은 주황 글자, 고른 것은 채움, 보류는 점선 테두리('밖' 이 아니라 모름) */
-  .uchip.pick{height:32px;padding:0 11px;font-size:var(--fs-key);font-weight:700;cursor:pointer;font-variant-numeric:tabular-nums}
-  .uchip.pick:hover:not(:disabled):not(.on){border-color:var(--acc)}
+  .uchip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;font-size:var(--fs-min);white-space:nowrap;
+         font-weight:500;background:var(--g2);color:var(--tx);border:1px solid transparent}
+  .uchip.out{font-weight:700;background:var(--orgsolid);color:#fff}
+  /* 감도 시연 고르기(단추): 선 밖으로 나가는 것은 주황 글자('몇 dB 부터 밖' 이 옆에 적힌다), 고른 것은 흰색, 보류는 흐리게('밖' 이 아니라 모름) */
+  .cg.try .uchips .seg2{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--g2)}
+  .uchip.pick{height:30px;padding:0 10px;border:0;border-radius:8px;background:transparent;font-size:var(--fs-key);font-weight:700;color:var(--tx2);cursor:pointer;font-variant-numeric:tabular-nums}
+  .uchip.pick:hover:not(:disabled):not(.on){color:var(--ink)}
   .uchip.pick:disabled{color:var(--tx3);cursor:default}
-  .uchip.pick.out{background:#fff;color:var(--orgtx);border-color:var(--orgsolid)}
-  .uchip.pick.hold{color:var(--tx3);border-style:dashed}
-  .uchip.pick.on{background:var(--accsolid);color:#fff;border-color:var(--accsolid)}
-  .uchip.pick.on.out{background:var(--orgsolid);border-color:var(--orgsolid)}
-  /* 키워드 줄: '한 대 60초 → 같다 · 다르다' — 앞 = 무엇을 녹음하면, 뒤 = 무엇이 열리나. 자리가 모자라면 뒤가 아랫줄로 */
-  .steprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:8px 12px;border-radius:10px;background:var(--g1);font-size:var(--fs-key);line-height:1.3}
+  .uchip.pick.out{background:transparent;color:var(--orgtx)}
+  .uchip.pick.hold{color:var(--tx3);font-style:italic}
+  .uchip.pick.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(51,49,50,.18)}
+  .uchip.pick.on.out{background:#fff;color:var(--orgsolid)}
+  /* 키워드 칩: '한 대 60초 → 같다 · 다르다' — 앞 = 무엇을 녹음하면, 뒤 = 무엇이 열리나 */
+  .steprow{display:inline-flex;align-items:baseline;gap:2px 8px;padding:5px 12px;border-radius:8px;background:var(--g1);font-size:var(--fs-key);line-height:1.3;white-space:nowrap}
   .steprow .num{flex:none;display:inline-flex;align-items:center;gap:5px;font-weight:700;white-space:nowrap}
   .steprow .num svg{align-self:center}
   .steprow .to{color:var(--tx2);white-space:nowrap}
@@ -498,7 +534,7 @@
         padding:3px 10px;border-radius:999px;border:1px solid var(--g4);background:#fff;text-align:center}
   .thr i{font-style:normal;color:var(--tx2)} .thr b{font-weight:700}
   .editor{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 12px;border-radius:10px;background:var(--g1);font-size:var(--fs-body)}
-  .editor>b{font-size:var(--fs-key)} .editor .warn{font-weight:700;color:var(--amb)}
+  .editor>b{font-size:var(--fs-key)} .editor .warn{display:inline;font-weight:700;color:var(--amb);background:none;border:0;padding:0}      /* 머리 경고 줄(.warn)은 숨김이 기본이다 — 편집 줄의 '녹음 체크 실패' 는 보인다 */
   .editor input[type=text]{flex:1 1 80px;min-width:0;font:inherit;font-size:var(--fs-body);padding:6px 8px;border:1px solid var(--g4);border-radius:8px}
   .editor button{min-height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--g4);background:#fff;font-size:var(--fs-body);cursor:pointer}
   .editor button.del{color:var(--pinktx)}
@@ -572,14 +608,15 @@
     .setupbtn .st{white-space:nowrap}
     .warn{white-space:normal;line-height:1.25}
 
-    main.demo{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);grid-template-rows:1fr;
+    /* 두 열: 왼쪽(36 % — 1440 폭에서 500px 남짓) = 시간으로 보는 것(파형 · 점수 띠 · 스펙트로그램), 오른쪽(64 %) = 판정과 그 까닭 */
+    main.demo{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,36fr) minmax(0,64fr);grid-template-rows:1fr;
               gap:8px;padding:8px 10px;align-items:stretch}
-    /* 왼쪽 열: 두 카드를 정해진 비율로(flex-basis 0) — 한쪽 내용이 그 몫보다 커질 때만(좁은 창의 영어) 다른 쪽이 양보한다.
+    /* 왼쪽 열: 파형 카드는 제 높이(파형 · 점수 띠의 높이는 창 높이로만 정한다), 스펙트로그램 카드가 남는 높이를 모두 받는다.
        grid 의 fr 줄은 내용 크기를 비율대로 부풀려(최소 높이 계산) 쓸데없이 페이지가 스크롤되어 flex 로 나눈다. */
     .leftcol{gap:8px}
-    .leftcol>#waveCard{flex:1.25 1 0}      /* 막대 그림(소리 5축)이 범례까지 서게 — 5축 칸 높이 약 250px 이상 */
+    .leftcol>#waveCard{flex:none}
     .leftcol>#specCard{flex:1 1 0}
-    .card{padding:8px 13px 9px;gap:5px;border-radius:14px}
+    .card{padding:12px 16px;gap:8px;border-radius:14px}
     .ch{gap:2px 10px;flex-wrap:nowrap;align-items:center;min-width:0}      /* 카드 머리는 한 줄 — 오른쪽 키워드가 길면 뒤를 줄인다 */
     .ch h2{line-height:1.3;flex:none}
     .ch .chip,.ch .kchip{margin:-3px 0}      /* 머리의 알림 칩이 카드 머리를 키우지 않게 */
@@ -588,10 +625,10 @@
     .ch .chr{overflow:hidden}
     .note{line-height:1.4}
 
-    /* 파형 · 스펙트로그램: 같은 왼쪽 56px · 오른쪽 104px (시간축 x 가 두 패널에서 같다). 파형 높이는 창 높이로만 정한다
-       (680 → 56px … 1080 → 120px) — 카드 안 글자가 바뀌어도 그대로. */
-    .trow{grid-template-columns:56px minmax(0,1fr) 104px}
-    .trow.wave{flex:none;min-height:clamp(48px,calc(16vh - 53px),128px)}
+    /* 파형 · 점수 띠 · 스펙트로그램: 같은 왼쪽 44px · 오른쪽 36px (시간축 x 가 세 그림에서 같다). 파형 높이는 창 높이로만 정한다
+       (720 → 93px · 800 → 104px · 920 이상 → 120px) — 카드 안 글자가 바뀌어도 그대로. */
+    .trow{grid-template-columns:44px minmax(0,1fr) 36px}
+    .trow.wave{flex:none;min-height:clamp(64px,calc(14vh - 8px),120px)}
     .wplot{height:auto}
 
     /* 5축: 카드에서 남는 높이를 그림이 받는다. 머리줄은 칩이 없어도 칩 높이만큼 — 녹음을 시작하거나 끝낼 때 그림이 움직이지 않는다 */
@@ -613,40 +650,33 @@
     #specLegend{display:inline-flex}      /* 15px 글자 줄 높이(23px)를 갖지 않게 */
     .leg{line-height:1.3}
 
-    /* 판정 줄: 모든 상태가 같은 높이(큰 글자 한 줄 + 칩 한 줄) */
-    .vstrip{padding:8px 14px;gap:5px;flex:none;min-height:calc(var(--fs-hero)*1.14 + 47px)}
+    /* 판정 상자: 모든 상태가 같은 높이(큰 글자 한 줄 + 칩 · 선 단추 한 줄) */
+    .vstrip{padding:10px 16px;gap:6px 16px;flex:none;min-height:calc(var(--fs-hero)*1.14 + 56px)}
     .vmain{min-height:calc(var(--fs-hero)*1.14)}
-    .trplot{height:clamp(60px,14vh,130px)}
+    .trplot{height:clamp(64px,calc(13vh - 4px),116px)}
     .cta{min-height:36px;padding:0 14px}
-    /* 지도 몸통: 왼쪽 지도(남는 폭) · 오른쪽 판정 기준(고정 폭). 지도는 칸 안에 들어가는 가장 큰 460:380 상자 */
-    .mapbody{flex:1 1 auto;grid-template-columns:minmax(0,1fr) clamp(250px,19vw,300px);grid-template-rows:1fr;align-items:stretch;gap:12px}
-    .mapcol{gap:6px}
+    /* 카드 몸통: 왼쪽 소리 5축(남는 폭 — 1280 → 약 410px · 1440 → 약 460px) · 오른쪽 소리의 지도(창 폭에 따라 1280 → 336px · 1440 → 384px).
+       둘은 같은 높이 — 지도는 칸 안에 들어가는 가장 큰 460:380 상자(남는 높이는 위아래로 나눈다) */
+    .mapbody{flex:1 1 0;min-height:0;grid-template-columns:minmax(0,1fr) clamp(260px,calc(30vw - 48px),560px);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:12px 24px}
+    #mapCard .axpanel{min-height:0}
+    .mapcol{gap:8px}
     .mapslot{flex:1 1 auto;min-height:210px;container-type:size;align-items:center}
     .mapframe{width:min(100cqw,calc(100cqh * 460 / 380));max-width:none;margin:0}
     .lab.star{font-size:clamp(13px,min(2.83cqw,3.42cqh),15px)}
-    .pairs{gap:6px;flex-wrap:nowrap;overflow:hidden}
-    .pairs.keep{min-height:34px}
+    .pairs{flex-direction:column;align-items:stretch;gap:6px}      /* 쌍 단추 둘은 지도 칸 폭을 다 쓰며 위아래로 — 이름이 잘리지 않는다 */
+    .pairs.keep{min-height:74px}
     .pbtn{min-height:34px;padding:0 12px;gap:6px;min-width:0}
-    .bottom{border-top:0;padding-top:0;border-left:1px solid var(--hair);padding-left:14px;gap:14px}
-    .dial{gap:8px}
-    .dialrow{gap:6px 10px}
-    .lvls button{min-height:32px;padding:0 12px}
-    /* 오른쪽 칸이 좁으면(1280 – 1400 폭) 세 단추의 옆 여백을 줄여 한 줄에 세운다 */
-    .bottom{container-type:inline-size}
-    @container (max-width:262px){
-      .lvls button{padding:0 10px} html[lang="en"] .lvls button{padding:0 7px}
-    }
-    .rechk{gap:12px}
-    .uchip.pick{height:30px;padding:0 10px}
-    .cg.try .uchips{flex-wrap:nowrap}
-    @container (max-width:262px){ .uchip.pick{padding:0 8px} .cg.try .uchips{gap:4px} }
-    .steprow{padding:7px 10px}
+    .lvls{padding:2px}
+    .lvls button{min-height:26px;padding:0 12px}
+    .uchip.pick{height:26px;padding:0 9px}
+    .cg.try .uchips .seg2{padding:2px}
+    .steprow{padding:4px 10px}
   }
   /* 낮은 창(높이 760px 이하 — 1280x680 · 1366x700 · 1366x768): 간격 · 줄 간격만 더 좁힌다. 글자 크기는 그대로(최소 11px). */
   @media (min-width:1180px) and (min-height:560px) and (max-height:760px){
     main.demo{padding:6px 10px;gap:8px}
     .leftcol{gap:6px}
-    .card{padding:6px 12px 7px;gap:4px}
+    .card{padding:8px 12px;gap:6px}
     .note{line-height:1.32}
     .axpanel{padding-top:4px;gap:3px}
     .axhead .chips .chip{height:24px}
@@ -656,11 +686,10 @@
     .seg button{min-height:28px}
     .listen{min-height:30px}
     .trow.spec{min-height:80px}
-    .vstrip{padding:6px 12px;gap:4px;min-height:calc(var(--fs-hero)*1.14 + 42px)}
-    .mapcol{gap:4px}
-    .bottom{gap:10px}
-    .rechk{gap:8px}
-    .steprow{padding:5px 10px}
+    .vstrip{padding:8px 14px;gap:4px 14px;min-height:calc(var(--fs-hero)*1.14 + 50px)}
+    .mapcol{gap:6px}
+    .bottom{gap:6px 18px;min-height:32px}
+    .bottom.col{gap:6px}
   }
   @media (min-width:1180px) and (min-height:560px){
     /* 셋업 화면 — 1366x768 이상에서 한 화면에 들어가게 간격만 줄인다(영어 포함) */
@@ -670,6 +699,7 @@
     .scards{gap:12px}
     .scard{padding:11px 16px 12px;gap:8px;border-radius:14px}
     .ubtn,.addbtn{min-height:38px}
+    .ubtn{gap:6px;padding:0 10px}      /* 1440 폭에서 기준 칩이 한 줄에 넷 */
     .imp{min-height:38px}
     .rbox{padding:7px 12px}
     .thr{gap:8px}
@@ -693,9 +723,22 @@
     .applyrow{padding:10px 18px 12px}
     .bigbtn{min-height:56px;padding:0 32px}
   }
+  @media (min-width:1180px) and (min-height:560px){
+    /* 셋업이 창보다 길면(setup.js fitSetup — 기준 10대 · 편집 줄 · 낮은 창) 간격 · 단추 높이를 한 단계 촘촘하게 */
+    #viewSetup.tight{--sgap:8px}
+    #viewSetup.tight .scards{gap:12px}
+    #viewSetup.tight .scard{padding:10px 16px 12px;gap:8px}
+    #viewSetup.tight .ubtn,#viewSetup.tight .addbtn,#viewSetup.tight .imp{min-height:36px}
+    #viewSetup.tight .editor{padding:6px 10px;gap:6px 8px}
+    #viewSetup.tight .editor button{min-height:30px}
+    #viewSetup.tight .card.wide{padding:8px 16px 6px;gap:6px}
+    #viewSetup.tight .applyrow{padding:8px 16px 10px}
+    #viewSetup.tight .bigbtn{min-height:48px}
+  }
   @container (max-height:150px){ .fax span.minor{display:none} }
 
-  #toast{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:90;display:none;background:#3a1d22;color:#ffdde2;
+  /* 알림은 아래 가운데 — 판정 상자를 가리지 않는다 */
+  #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:90;display:none;background:#3a1d22;color:#ffdde2;
          font-size:var(--fs-key);font-weight:700;padding:10px 18px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:80vw}
   /* 리포트는 다음 판(화면 자리만 둔다 — 머리의 리포트 단추는 그때 다시 단다) */
   #pageReport{display:none}
@@ -735,13 +778,18 @@
 <main class="demo demo-only" id="viewDemo">
   <div class="leftcol">
     <section class="card" id="waveCard" data-i18n-aria="tWave">
-      <div class="ch"><h2 data-i18n="tWave" data-i18n-title="sWave"></h2><span class="meta" id="waveMeta"></span></div>
+      <div class="ch"><h2 data-i18n="tWave" data-i18n-title="sWave"></h2><span class="meta" id="waveMeta"></span><span class="wnoise" id="waveNoise"></span></div>
       <div class="trow wave">
         <div class="tleft" id="waveLeft"></div>
         <div class="plot wplot" id="wavePlot"><canvas id="wave"></canvas><div class="uspan" id="wSpan" hidden></div><div class="phead" id="wHead" hidden></div><div class="wmsg" id="waveMsg" hidden></div></div>
         <div class="tright" id="waveRight"></div>
       </div>
-      <div class="axpanel" id="axPanel"></div>
+      <div class="trend" id="trend">
+        <div class="trh"><b id="trT"></b></div>
+        <div class="trow trrow"><div class="tleft"></div>
+          <div class="trplot" id="trPlot"><div id="trSvg"></div><div class="trfill" id="trFill" hidden></div><div class="trnow" id="trNow" hidden></div><div class="trcount" id="trCount" hidden></div></div>
+          <div class="tright"></div></div>
+      </div>
     </section>
     <section class="card" id="specCard" data-i18n-aria="tSpec">
       <div class="ch"><h2 data-i18n="tSpec" data-i18n-title="sSpec"></h2><span class="chr"><span class="meta" id="specMeta"></span><span class="kfact" id="specAxis"></span><span id="specLegend"></span></span></div>
@@ -755,19 +803,16 @@
     </section>
   </div>
   <section class="card mapcard" id="mapCard" data-i18n-aria="tMap">
-    <div class="ch"><h2 id="mapT" data-i18n="tMap"></h2><span class="kchip ex" id="embChip" hidden></span><span class="busy" id="mapBusy" hidden></span></div>
     <div class="vstrip" id="vStrip" role="status" aria-live="polite"></div>
+    <div class="bottom" id="mapBottom"></div>
     <div class="mapbody">
+      <div class="axpanel" id="axPanel"></div>
       <div class="mapcol">
-        <div class="trend" id="trend">
-          <div class="trh"><b id="trT"></b></div>
-          <div class="trplot" id="trPlot"><div id="trSvg"></div><div class="trfill" id="trFill" hidden></div><div class="trnow" id="trNow" hidden></div><div class="trcount" id="trCount" hidden></div></div>
-        </div>
+        <div class="ch"><h2 id="mapT" data-i18n="tMap"></h2><span class="kchip ex" id="embChip" hidden></span><span class="busy" id="mapBusy" hidden></span></div>
         <div class="mapslot"><div class="mapframe" id="mapFrame"><svg id="mapSvg" viewBox="0 0 460 380" role="img"></svg><div class="maplabs" id="mapLabs"></div></div></div>
         <div class="mlegend" id="mapLegend"></div>
         <div class="pairs" id="pairBtns" hidden></div>
       </div>
-      <div class="bottom" id="mapBottom"></div>
     </div>
   </section>
 </main>

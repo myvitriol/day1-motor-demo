@@ -80,7 +80,7 @@ function scoreTx(r,inn){
 }
 
 /* ── 그리기 ─────────────────────────────────────────────────── */
-const TR={w:0,h:0,x0:6,x1:0,dur:30,ro:null,pend:false};
+const TR={w:0,h:0,x0:0,x1:0,dur:30,ro:null,pend:false};      /* 그림 칸 전체 = 0…dur 초 — 결과의 파형과 같은 x 가 같은 초 */
 const trX=t=>TR.x0+(TR.x1-TR.x0)*clamp(t/TR.dur,0,1);
 /* 판정 줄에 들어가는 숫자들: 점수(큰 숫자) · 지금 선. 1.0 이 무엇인가(기준에서 가장 벗어난 것 또는 미리 정한 폭)는 올리면 뜬다.
    cur = 지금 점수(없으면 –), inn = 선 안인가 */
@@ -122,7 +122,7 @@ function trTip(w,ref,play){
 }
 function drawTrend(st,D,ref,v,m){
   const box=$("trPlot"), b=box.getBoundingClientRect(), W=Math.max(120,Math.round(b.width)||340), Hh=Math.max(40,Math.round(b.height)||62);
-  TR.w=b.width; TR.h=b.height; TR.x1=W-8; TR.dur=D.dur;
+  TR.w=b.width; TR.h=b.height; TR.x1=W; TR.dur=D.dur;
   const bot=Hh-15, top=5, f=x=>(+x).toFixed(1), Y=r=>bot-rUnit(r,0.62)*(bot-top);
   let h=`<svg viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" role="group" aria-label="${esc(ref?L("ariaTrend"):L("ariaTrendN"))}">`;
   h+=`<rect x="${TR.x0}" y="${top}" width="${f(TR.x1-TR.x0)}" height="${f(bot-top)}" rx="4" fill="#fbfafb"/>`;
@@ -132,14 +132,15 @@ function drawTrend(st,D,ref,v,m){
     h+=`<line x1="${f(x)}" y1="${bot}" x2="${f(x)}" y2="${bot+3}" stroke="#b9b6b8" stroke-width="1"/>`+
        `<text x="${f(t===0?x-2:Math.min(x,W-2))}" y="${Hh-2}" font-size="11" fill="#625f62" text-anchor="${t===0?"start":x>W-22?"end":"middle"}">${esc(last?L("sec")(t):t)}</text>`; }
   if(ref&&m!=null){
-    const ym=Y(m);
+    /* 눈금 이름(10배 · 선)은 그림 왼쪽 칸(.trow 의 왼쪽 44px)에 — 그림 안에 두면 듣는 동안 지금 자리 선 · 점과 겹친다. 선의 값은 판정 상자에 */
+    const ym=Y(m), yl=ym+4.5, yt=Math.min(Y(R_TEN)+3.5,yl-12);
     h+=`<rect x="${TR.x0}" y="${f(ym)}" width="${f(TR.x1-TR.x0)}" height="${f(bot-ym)}" fill="#00a884" fill-opacity=".08"/>`;
     for(const p of [-1,0,1]){ const q=marginOf(p); if(q==null||p===S.dial.pos) continue;
       h+=`<line x1="${TR.x0}" y1="${f(Y(q))}" x2="${f(TR.x1)}" y2="${f(Y(q))}" stroke="#d0cdcf" stroke-width="1" stroke-dasharray="3 4"/>`; }
     h+=`<line x1="${TR.x0}" y1="${f(Y(R_TEN))}" x2="${f(TR.x1)}" y2="${f(Y(R_TEN))}" stroke="#d9d6d8" stroke-width="1" stroke-dasharray="1 4"/>`+
-       `<text x="${TR.x0+4}" y="${f(Y(R_TEN)+3.5)}" font-size="11" fill="#757274" style="paint-order:stroke" stroke="#fbfafb" stroke-width="4">${esc(L("times")(R_TEN))}</text>`+
+       `<text x="${TR.x0-5}" y="${f(yt)}" font-size="11" fill="#757274" text-anchor="end">${esc(L("times")(R_TEN))}</text>`+
        `<line x1="${TR.x0}" y1="${f(ym)}" x2="${f(TR.x1)}" y2="${f(ym)}" stroke="#00a884" stroke-width="2"/>`+
-       `<text x="${TR.x0+4}" y="${f(ym+13.5)}" font-size="13" font-weight="700" fill="#00695c" style="paint-order:stroke" stroke="#ebf5f2" stroke-width="3.5">${esc(L("lineLab")(nf(m,2)))}</text>`;      /* 이름은 선 아래에 — 위에 두면 낮은 창에서 10배 글자와 붙는다 */
+       `<text x="${TR.x0-5}" y="${f(yl)}" font-size="13" font-weight="700" fill="#00695c" text-anchor="end">${esc(L("dialT"))}</text>`;      /* 10배 글자와 붙으면 10배를 위로 비킨다(yt) */
   }else h+=`<line x1="${TR.x0}" y1="${f((top+bot)/2)}" x2="${f(TR.x1)}" y2="${f((top+bot)/2)}" stroke="#d0cdcf" stroke-width="1"/>`;
   /* 모은 점수의 흐름 — 단위 점수들보다 굵게, 끝에 별(지도의 별과 같은 값). 보류였던 때에서 끊긴다. 혼자 남은 값은 작은 점으로 */
   if(!v) for(const s of D.run.segs) h+=s.length>1?`<polyline points="${s.map(p=>f(trX(p.x))+","+f(Y(p.r))).join(" ")}" fill="none" stroke="#1f1d1e" stroke-width="1.8" stroke-linejoin="round" stroke-opacity=".75"/>`

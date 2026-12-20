@@ -199,7 +199,7 @@ function editorHtml(x,role){
   return `<div class="editor"><b>${esc(x.label)}</b><span${bad?' class="warn"':""} title="${esc(tip)}">${esc(info)}</span>${play}${again}${del}</div>`;
 }
 /* 여러 대 기준: 모터마다의 점수(나머지로 잰 거리 ÷ 기준에서 가장 벗어난 것). 1.0 이 가장 벗어난 모터다 — 기준이 아주 고르면 미리 정한
-   가장 작은 폭으로 나누므로 모두 1.0 아래다. */
+   가장 작은 폭으로 나누므로 모두 1.0 아래다. 그림은 360px 를 넘게 늘이지 않는다 — 글자(13 단위)가 화면에서 13px 그대로다 */
 function spreadStrip(list){
   const pts=list.filter(x=>fin(x.r)); if(pts.length<2) return "";
   const w=360, x0=16, x1=344, mn=Math.min(...pts.map(x=>+x.r)), mx=Math.max(...pts.map(x=>+x.r)), span=Math.max(0.2,mx-mn);
@@ -209,12 +209,12 @@ function spreadStrip(list){
     if(g&&px-g.px<6) g.items.push(x); else groups.push({px,items:[x]}); }
   let dots="", lastX=[-99,-99], rowOf=0, two=0;
   for(const g of groups){ const on=g.items.indexOf(far)>=0, name=g.items.map(x=>x.label).join(" · ")+(on?" "+nf(far.r,+far.r%1?2:1):"");
-    const half=name.length*3.4+4; rowOf=g.px-half<lastX[0]?(g.px-half<lastX[1]?0:1):0; lastX[rowOf]=g.px+half; two=Math.max(two,rowOf);
+    const half=name.length*4.1+4; rowOf=g.px-half<lastX[0]?(g.px-half<lastX[1]?0:1):0; lastX[rowOf]=g.px+half; two=Math.max(two,rowOf);
     dots+=`<circle cx="${g.px.toFixed(1)}" cy="12" r="5.5" fill="${on?"#00796b":"#2f5d8a"}"/>`+
-          `<text x="${clamp(g.px,half+2,w-half-2).toFixed(1)}" y="${33+rowOf*13}" font-size="11" font-weight="${on?700:400}" fill="${on?"#00695c":"#625f62"}" text-anchor="middle">${esc(name)}</text>`; }
-  const yb=46+two*13;
-  return `<svg viewBox="0 0 ${w} ${yb+3}" role="img" aria-label="${esc(L("spreadAria"))}" style="width:100%;height:auto"><line x1="${x0}" y1="12" x2="${x1}" y2="12" stroke="#d6d4d5" stroke-width="2"/>${dots}`+
-    `<text x="${x0-10}" y="${yb}" font-size="11" fill="#625f62">${esc(L("spreadL"))}</text><text x="${x1+10}" y="${yb}" font-size="11" fill="#625f62" text-anchor="end">${esc(L("spreadR"))}</text></svg>`;
+          `<text x="${clamp(g.px,half+2,w-half-2).toFixed(1)}" y="${35+rowOf*15}" font-size="13" font-weight="${on?700:400}" fill="${on?"#00695c":"#625f62"}" text-anchor="middle">${esc(name)}</text>`; }
+  const yb=51+two*15;
+  return `<svg viewBox="0 0 ${w} ${yb+4}" role="img" aria-label="${esc(L("spreadAria"))}" style="display:block;width:100%;max-width:${w}px;height:auto;margin:0 auto"><line x1="${x0}" y1="12" x2="${x1}" y2="12" stroke="#d6d4d5" stroke-width="2"/>${dots}`+
+    `<text x="${x0-10}" y="${yb}" font-size="13" fill="#625f62">${esc(L("spreadL"))}</text><text x="${x1+10}" y="${yb}" font-size="13" fill="#625f62" text-anchor="end">${esc(L("spreadR"))}</text></svg>`;
 }
 /* 초안의 개수 — 서버가 센다(draft: 같은 파일 · 같은 모터를 여러 번 넣어도 한 대, 쓸 수 있는 겹치지 않는 10초만) */
 function draftN(sp){
@@ -321,7 +321,7 @@ function paintFloat(){
   const el=document.getElementById("applyRow"), d=document.scrollingElement; if(!el||S.view!=="setup"||!d) return;
   el.classList.toggle("float",d.scrollHeight-innerHeight-d.scrollTop>14);
 }
-addEventListener("scroll",paintFloat,{passive:true}); addEventListener("resize",paintFloat);
+addEventListener("scroll",paintFloat,{passive:true}); addEventListener("resize",()=>{ fitSetup(); paintFloat(); });
 function renderSetup(){
   const el=$("viewSetup"); if(!el||S.view!=="setup") return;
   /* 메모를 치는 중이면 다시 그리지 않는다(글자가 사라진다) — 칸을 벗어나면 그린다 */
@@ -332,8 +332,15 @@ function renderSetup(){
   setHtml(el,`<div class="shead"><h1 title="${esc(L("sLead"))}">${esc(L("sHead"))} <span>${esc(L("sTime"))}</span></h1>`+
     `<div class="presets">${busyKind()?`<span class="sbusy">${ICON.spinSm}${esc(busyTx(busyKind()))}</span>`:""}<span>${esc(L("presetsK"))}</span>${presetBtns()}</div></div>`+
     `<div class="scards">${noiseCard(sp)}${normalCard(sp)}${faultCard(sp)}</div>${applyCard(sp)}`);
-  paintSetupBusy(); paintFloat();
+  paintSetupBusy(); fitSetup(); paintFloat();
   for(const b of el.querySelectorAll('[data-act="playRec"]')) bindPlayBtn(b,recUrl(b.dataset.id));      /* 다시 그려도 재생 표시가 남게 */
+}
+/* 셋업이 창보다 길면(기준 10대 · 편집 줄 · 낮은 창) 간격 · 단추 높이를 촘촘하게(.tight — index.html). 그래도 길면 맨 아래 줄이
+   창 아래 끝에 붙는다(paintFloat) */
+function fitSetup(){
+  const el=$("viewSetup"), d=document.scrollingElement; if(!el||S.view!=="setup"||!d) return;
+  el.classList.remove("tight");
+  if(d.scrollHeight>innerHeight+1) el.classList.add("tight");
 }
 const recUrl=id=>`/rec/${encodeURIComponent(id)}.wav`;
 /* 메모 칸을 벗어나면 미뤄 둔 그리기를 한다. 단추를 누르느라 벗어났으면 손을 뗀 뒤에 — 누르고 떼는 사이에 그 단추가 새 요소로 바뀌면
