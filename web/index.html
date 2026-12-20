@@ -20,8 +20,8 @@
     /* 다섯 축의 색(이름표) — 판정 색(청록 · 주황)과 겹치지 않게 고른 다섯. 축과 색의 짝은 바꾸지 않는다 */
     --ax-wobble:#257de0; --ax-tone:#f2a600; --ax-loud:#6a4ce2; --ax-sharp:#00a3d7; --ax-perc:#e24d8b;
     /* 글자 크기 단계 — 판정(hero) · 큰 숫자 · 카드 제목 · 키워드 · 본문 · 가장 작은 글자 */
-    --fs-hero:clamp(34px,3.6vw,56px); --fs-num:clamp(26px,2.6vw,40px); --fs-title:clamp(18px,1.5vw,22px);
-    --fs-key:clamp(14px,1.15vw,17px); --fs-body:14px; --fs-min:13px;
+    --fs-hero:clamp(32px,3.4vw,53px); --fs-num:clamp(25px,2.45vw,38px); --fs-title:clamp(17px,1.42vw,21px);
+    --fs-key:clamp(14px,1.09vw,16px); --fs-body:14px; --fs-min:13px;
     --font:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","NanumGothic","Pretendard",sans-serif;
     --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
     --shadow:0 1px 2px rgba(51,49,50,.05),0 8px 24px rgba(51,49,50,.04);
@@ -73,11 +73,11 @@
   #pillIco{display:inline-flex;align-items:center;flex:none}
   /* 듣는 동안 초가 바뀌고 자릿수가 늘어도 단추 폭이 그대로이게 — 큰 숫자 칸(.pn)은 목표 길이의 자릿수만큼 폭을 미리 잡고(--pw)
      숫자 폭이 같은 글꼴(tabular)로 쓴다. 글 전체가 바뀌는 경우는 가장 긴 글(data-w)의 폭을 보이지 않게 깔아 둔다 */
-  #pillTx{display:inline-flex;align-items:baseline;gap:.4em}
+  #pillTx{display:inline-flex;align-items:center;gap:.4em}      /* 네모 아이콘 · 작은 글 · 큰 숫자를 같은 가운데 줄에 */
   #pillTx[data-w]{display:inline-block}
   #pillTx[data-w]::after{content:attr(data-w);display:block;height:0;overflow:hidden;visibility:hidden;white-space:pre-line}
   .pill .pn{font-family:var(--mono);font-size:var(--fs-num);font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;
-            min-width:calc(var(--pw,2)*.6em);text-align:right}
+            min-width:calc(var(--pw,2)*.6em);text-align:center}      /* 한 자리일 때 빈칸을 양옆으로 나눈다(왼쪽에만 크게 비던 것) */
   /* 버튼 안의 아이콘 · 글자는 클릭을 받지 않는다 — 누르는 사이에 안쪽 요소가 다시 그려져도 click 이 버튼에 그대로 닿는다
      (셋업 버튼의 상태 글자나 가운데 버튼의 아이콘을 누르면 반응이 없던 것: 머리를 10 Hz 로 다시 그리며 눌린 요소가 사라졌다) */
   [data-act] *{pointer-events:none}
