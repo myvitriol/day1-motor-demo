@@ -22,10 +22,10 @@
     /* 글자 크기 단계 — 판정(hero) · 큰 숫자 · 카드 제목 · 키워드 · 본문 · 가장 작은 글자 */
     --fs-hero:clamp(36px,3.9vw,61px); --fs-num:clamp(25px,2.45vw,38px); --fs-title:clamp(17px,1.42vw,21px);
     --fs-key:clamp(14px,1.09vw,16px); --fs-body:14px; --fs-min:13px;
-    /* 판정 상자 안의 칩 · 선 단추: 넓은 창(1700px 안팎)에서 한 단계 크게, 좁은 창(1280px)에서는 다른 곳의 칩 · 단추와 같은 크기 —
+    /* 판정 상자 안의 칩 · 선 단추: 폭 1460px 부터 한 단계 크게, 1380px 까지는 다른 곳의 칩 · 단추와 같은 크기 —
        좁은 창에서 칩 줄이 모자라 축 칩이 접히지 않게 */
-    --vs-chip:clamp(13px,calc(.6vw + 5px),15px); --vs-chiph:clamp(26px,calc(1.2vw + 10px),30px);
-    --vs-dial:clamp(var(--fs-key),calc(1.2vw - 2.4px),18px);
+    --vs-chip:clamp(13px,calc(2.5vw - 21.5px),15px); --vs-chiph:clamp(26px,calc(5vw - 43px),30px);
+    --vs-dial:clamp(var(--fs-key),calc(2.5vw - 18.5px),18px);
     --font:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","NanumGothic","Pretendard",sans-serif;
     --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
     --shadow:0 1px 2px rgba(51,49,50,.05),0 8px 24px rgba(51,49,50,.04);
@@ -260,7 +260,7 @@
   /* 키워드 칩 — 판정 줄 · 카드 머리 · 오른쪽 칸의 짧은 표시(잠정 · 예시 기준 · 밖인 축 · 근거 …). 한 줄, 자리가 모자라면 뒤를 줄인다 */
   .kchip{display:inline-block;flex:0 1 auto;min-width:0;height:26px;line-height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);font-weight:500;
          white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--g2);color:var(--tx);border:1px solid transparent;vertical-align:middle}
-  .vstrip .kchip{background:rgba(255,255,255,.78);height:var(--vs-chiph);line-height:calc(var(--vs-chiph) - 2px);padding:0 clamp(10px,.7vw,12px);font-size:var(--vs-chip)}      /* 판정 상자(옅은 상태 색) 위에서는 흰 바탕 */
+  .vstrip .kchip{background:rgba(255,255,255,.78);height:var(--vs-chiph);line-height:calc(var(--vs-chiph) - 2px);padding:0 clamp(10px,calc(2.5vw - 24.5px),12px);font-size:var(--vs-chip)}      /* 판정 상자(옅은 상태 색) 위에서는 흰 바탕 */
   .kchip b{font-weight:700}
   .kchip.b{font-weight:700}
   .kchip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -449,7 +449,7 @@
   .lvls button{min-height:30px;padding:0 13px;border:0;border-radius:8px;font-size:var(--fs-key);cursor:pointer;background:transparent;color:var(--tx2);font-weight:500;white-space:nowrap}
   .lvls button:hover:not(.on){color:var(--ink)}
   .lvls button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(51,49,50,.18)}
-  .vstrip .lvls button{min-height:max(30px,calc(var(--vs-chiph) + 2px));padding:0 clamp(12px,.9vw,15px);font-size:var(--vs-dial)}
+  .vstrip .lvls button{min-height:max(30px,calc(var(--vs-chiph) + 2px));padding:0 clamp(12px,calc(3.75vw - 39.75px),15px);font-size:var(--vs-dial)}
   /* 기준: '기준 정상 6대' */
   .fact{flex:none;display:inline-flex;align-items:center;gap:6px 8px;font-size:var(--fs-key);line-height:1.3;white-space:nowrap}
   .fact>span:first-child{font-size:var(--fs-min);font-weight:700;color:var(--tx2)}
@@ -631,11 +631,12 @@
     .ch .chr{overflow:hidden}
     .note{line-height:1.4}
 
-    /* 파형 · 점수 띠 · 스펙트로그램: 같은 왼쪽 44px · 오른쪽 36px (시간축 x 가 세 그림에서 같다). 파형 높이는 창 높이로만 정한다
-       (720 → 93px · 800 → 104px · 900 → 123px · 1068 → 156px · 1295 이상 → 200px) — 카드 안 글자가 바뀌어도 그대로.
-       창 높이 800px 부터는 파형 · 점수 띠가 더 빨리 자란다 — 높은 창에서 스펙트로그램만 길어져 폭보다 높아지지 않게. */
+    /* 파형 · 점수 띠 · 스펙트로그램: 같은 왼쪽 44px · 오른쪽 36px (시간축 x 가 세 그림에서 같다). 파형 · 점수 띠의 높이는 창 크기로만
+       정한다 — 카드 안 글자가 바뀌어도 그대로. 스펙트로그램이 폭의 0.8배쯤 높이(5:4)가 되게 나머지를 파형(48 %) · 점수 띠(52 %)가 나눈다:
+       스펙트로그램 폭 = 36vw - 134px, 세 그림 높이의 합 = 100vh - 267px → 파형 + 점수 띠 = 100vh - 28.8vw - 160px.
+       (1478x933 → 파형 167 · 점수 띠 181 · 스펙트로그램 398x318, 1440x800 → 108 · 117 · 384x308) */
     .trow{grid-template-columns:44px minmax(0,1fr) 36px}
-    .trow.wave{flex:none;min-height:clamp(64px,max(14vh - 8px,19.4vh - 51.2px),200px)}
+    .trow.wave{flex:none;min-height:clamp(64px,calc(48vh - 13.82vw - 76.7px),22vh)}
     .wplot{height:auto}
 
     /* 5축: 카드에서 남는 높이를 그림이 받는다. 머리줄은 칩이 없어도 칩 높이만큼 — 녹음을 시작하거나 끝낼 때 그림이 움직이지 않는다 */
@@ -660,7 +661,7 @@
     /* 판정 상자: 모든 상태가 같은 높이(큰 글자 한 줄 + 칩 · 선 단추 한 줄) */
     .vstrip{padding:12px 18px;gap:7px 18px;flex:none;min-height:calc(var(--fs-hero)*1.14 + var(--vs-chiph) + 37px)}
     .vmain{min-height:calc(var(--fs-hero)*1.14)}
-    .trplot{height:clamp(64px,max(13vh - 4px,23.9vh - 91.2px),220px)}      /* 720 → 90px · 800 → 100px · 900 → 124px · 1068 → 164px */
+    .trplot{height:clamp(64px,calc(52vh - 14.98vw - 83px),24vh)}
     .cta{min-height:36px;padding:0 14px}
     /* 카드 몸통: 왼쪽 소리 5축(남는 폭 — 1280 → 약 410px · 1440 → 약 460px) · 오른쪽 소리의 지도(창 폭에 따라 1280 → 336px · 1440 → 384px).
        둘은 같은 높이 — 지도는 칸 안에 들어가는 가장 큰 460:380 상자(남는 높이는 위아래로 나눈다) */
