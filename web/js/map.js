@@ -145,10 +145,9 @@ function polarMap(st,mp){
   const PL=mkPlacer(), TH=d=>d*Math.PI/180;
   /* 10배 자리의 옅은 원과 가장 먼 자리 — 바깥 원 밖은 눌러 그린 자리라는 것이 보이게 */
   svg+=`<circle cx="${CX}" cy="${CY}" r="${f1(mapR(R_TEN))}" fill="none" stroke="#e0dddf" stroke-width="1.2" stroke-dasharray="1 5" stroke-linecap="round"/>`;
-  /* 5축 눈금: 바깥의 짧은 선 + 이름(그 축 색의 점과 함께). '점선 밖' 인 축의 이름은 테두리와 '밖'. 이름은 점 · 별을 그린 뒤에 놓는다 */
+  /* 5축 이름(그 축 색의 점과 함께)만 둘레에 놓는다 — 눈금 선은 그리지 않는다(이름표에 가려 흔적만 남았다).
+     '점선 밖' 인 축의 이름은 테두리와 '밖'. 이름은 점 · 별을 그린 뒤에 놓는다 */
   const deg=mapAxisDeg(), outs={}; if(S.purpose==="inspect"||!lv) for(const a of axesView(st)) if(a.out) outs[a.key]=1;
-  for(const key of AXES){ const c=Math.cos(TH(deg[key])), s=Math.sin(TH(deg[key]));
-    svg+=`<line x1="${f1(CX+(MAP_RMAX+3)*c)}" y1="${f1(CY+(MAP_RMAX+3)*s)}" x2="${f1(CX+(MAP_RMAX+10)*c)}" y2="${f1(CY+(MAP_RMAX+10)*s)}" stroke="#8a8789" stroke-width="2.6" stroke-linecap="round"/>`; }
   /* 원: 지금 선은 청록 실선, 다른 두 자리는 회색 점선 */
   const rings=[-1,0,1].map(p=>({p,v:marginOf(p)})).filter(q=>q.v!=null);
   for(const q of rings) if(q.p!==pos) svg+=`<circle cx="${CX}" cy="${CY}" r="${f1(mapR(q.v))}" fill="none" stroke="#c9c7c8" stroke-width="1.4" stroke-dasharray="4 5"/>`;
@@ -191,7 +190,7 @@ function polarMap(st,mp){
   /* 원의 숫자: 지금 선은 이름과 함께, 다른 두 자리와 10배 자리는 숫자만. 점 · 별 · 다른 이름표를 피해 원 둘레에서 빈 자리를 고른다 */
   const ringLab=(val,t,cls,angs,px)=>{ const c=PL.pick(angs.map((d,i)=>{ const q=mapR(val), x=CX+q*Math.cos(TH(d)), y=CY+q*Math.sin(TH(d)); return {x,y,pen:i*0.02,b:labBox(x,y,t,px,3,0,0.5,0.5)}; }));
     labs.push(`<span class="lab ring${cls}" style="${pct(c.x,c.y)}">${esc(t)}</span>`); };
-  /* 5축 이름: 눈금 바깥을 첫 후보로, 겹치면 원 둘레 방향으로 비켜 놓는다 */
+  /* 5축 이름: 그 축 방향의 바깥 자리를 첫 후보로, 겹치면 원 둘레 방향으로 비켜 놓는다 */
   for(const key of AXES){ const ct=Math.cos(TH(deg[key])), sn=Math.sin(TH(deg[key])), t=L("axMap_"+key), tw=t+(outs[key]?" "+L("outK"):""), cand=[];
     for(const [dt,dr] of [[0,0],[14,0],[-14,0],[0,8],[26,0],[-26,0],[14,8],[-14,8],[38,0],[-38,0]]){ const x=CX+(MAP_AX+dr)*ct-dt*sn, y=CY+(MAP_AX+dr)*sn+dt*ct; cand.push(fitIn({x,y,b:labBox(x,y,tw,LAB_PX.ax,14,2.5,0.5,0.5)})); }
     const c=PL.pick(cand); labs.push(`<span class="lab ax${outs[key]?" on":""}" style="${pct(c.x,c.y)}"><i style="background:var(--ax-${key})"></i>${esc(t)}${outs[key]?`<em>${esc(L("outK"))}</em>`:""}</span>`); }
