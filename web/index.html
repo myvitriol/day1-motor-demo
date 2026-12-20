@@ -22,10 +22,9 @@
     /* 글자 크기 단계 — 판정(hero) · 큰 숫자 · 카드 제목 · 키워드 · 본문 · 가장 작은 글자 */
     --fs-hero:clamp(36px,3.9vw,61px); --fs-num:clamp(25px,2.45vw,38px); --fs-title:clamp(17px,1.42vw,21px);
     --fs-key:clamp(14px,1.09vw,16px); --fs-body:14px; --fs-min:13px;
-    /* 판정 상자 안의 칩 · 선 단추: 폭 1460px 부터 한 단계 크게, 1380px 까지는 다른 곳의 칩 · 단추와 같은 크기 —
-       좁은 창에서 칩 줄이 모자라 축 칩이 접히지 않게 */
-    --vs-chip:clamp(13px,calc(2.5vw - 21.5px),15px); --vs-chiph:clamp(26px,calc(5vw - 43px),30px);
-    --vs-dial:clamp(var(--fs-key),calc(2.5vw - 18.5px),18px);
+    /* 판정 상자 안의 칩 · 선 단추: 다른 곳의 칩 · 단추와 같은 크기 — 판정 낱말과 점수가 먼저 눈에 들어오게 */
+    --vs-chip:13px; --vs-chiph:26px;
+    --vs-dial:var(--fs-key);
     --font:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","NanumGothic","Pretendard",sans-serif;
     --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
     --shadow:0 1px 2px rgba(51,49,50,.05),0 8px 24px rgba(51,49,50,.04);
@@ -260,7 +259,7 @@
   /* 키워드 칩 — 판정 줄 · 카드 머리 · 오른쪽 칸의 짧은 표시(잠정 · 예시 기준 · 밖인 축 · 근거 …). 한 줄, 자리가 모자라면 뒤를 줄인다 */
   .kchip{display:inline-block;flex:0 1 auto;min-width:0;height:26px;line-height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);font-weight:500;
          white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--g2);color:var(--tx);border:1px solid transparent;vertical-align:middle}
-  .vstrip .kchip{background:rgba(255,255,255,.78);height:var(--vs-chiph);line-height:calc(var(--vs-chiph) - 2px);padding:0 clamp(10px,calc(2.5vw - 24.5px),12px);font-size:var(--vs-chip)}      /* 판정 상자(옅은 상태 색) 위에서는 흰 바탕 */
+  .vstrip .kchip{background:rgba(255,255,255,.78);height:var(--vs-chiph);line-height:calc(var(--vs-chiph) - 2px);padding:0 10px;font-size:var(--vs-chip)}      /* 판정 상자(옅은 상태 색) 위에서는 흰 바탕 */
   .kchip b{font-weight:700}
   .kchip.b{font-weight:700}
   .kchip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -367,10 +366,10 @@
   .hero.in{color:var(--acctx)} .hero.out{color:var(--orgsolid)} .hero.hold{color:var(--amb)}
   .hero svg{width:.62em;height:.62em;margin-right:.18em;vertical-align:-.04em}
   .vscore{grid-area:score;justify-self:end;display:inline-flex;align-items:baseline;gap:10px;white-space:nowrap}
-  .vscore .k{font-size:calc(var(--fs-key)*1.15);font-weight:700;color:var(--tx2)}
-  .vscore b{font-family:var(--mono);font-size:calc(var(--fs-num)*1.15);font-weight:600;line-height:1;letter-spacing:-.03em;color:var(--ink)}
+  .vscore .k{font-size:max(calc(var(--fs-key)*1.15),calc(var(--fs-hero)*.29));font-weight:700;color:var(--tx2)}
+  .vscore b{font-family:var(--mono);font-size:max(calc(var(--fs-num)*1.15),calc(var(--fs-hero)*.74));font-weight:600;line-height:1;letter-spacing:-.03em;color:var(--ink)}
   .vstrip.out:not(.prov) .vscore b{color:var(--orgsolid)}
-  .vscore .ln{font-size:var(--vs-chip);font-weight:700;color:var(--acctx)}
+  .vscore .ln{font-size:max(var(--vs-chip),calc(var(--fs-hero)*.235));font-weight:700;color:var(--acctx)}
   .vchips{grid-area:chips;display:flex;align-items:center;gap:6px;min-width:0;min-height:var(--vs-chiph);overflow:hidden}
   .vdial{grid-area:dial;justify-self:end;display:flex;align-items:center;min-width:0}
   .vchips:empty{display:none}
@@ -449,7 +448,7 @@
   .lvls button{min-height:30px;padding:0 13px;border:0;border-radius:8px;font-size:var(--fs-key);cursor:pointer;background:transparent;color:var(--tx2);font-weight:500;white-space:nowrap}
   .lvls button:hover:not(.on){color:var(--ink)}
   .lvls button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(51,49,50,.18)}
-  .vstrip .lvls button{min-height:max(30px,calc(var(--vs-chiph) + 2px));padding:0 clamp(12px,calc(3.75vw - 39.75px),15px);font-size:var(--vs-dial)}
+  .vstrip .lvls button{min-height:max(30px,calc(var(--vs-chiph) + 2px));padding:0 12px;font-size:var(--vs-dial)}
   /* 기준: '기준 정상 6대' */
   .fact{flex:none;display:inline-flex;align-items:center;gap:6px 8px;font-size:var(--fs-key);line-height:1.3;white-space:nowrap}
   .fact>span:first-child{font-size:var(--fs-min);font-weight:700;color:var(--tx2)}
@@ -658,8 +657,13 @@
     #specLegend{display:inline-flex}      /* 15px 글자 줄 높이(23px)를 갖지 않게 */
     .leg{line-height:1.3}
 
-    /* 판정 상자: 모든 상태가 같은 높이(큰 글자 한 줄 + 칩 · 선 단추 한 줄) */
-    .vstrip{padding:12px 18px;gap:7px 18px;flex:none;min-height:calc(var(--fs-hero)*1.14 + var(--vs-chiph) + 37px)}
+    /* 판정 상자: 모든 상태가 같은 높이(큰 글자 한 줄 + 칩 · 선 단추 한 줄).
+       높이 800px 를 넘는 창에서는 판정 낱말 · 점수 · 안쪽 여백이 창 높이를 따라 커진다(약 940px 에서 끝) — 그만큼 아래 5축 · 지도 칸이 낮아진다.
+       800px 이하 창은 그대로(아래 그림들의 자리를 지킨다) */
+    :root{--fs-hero:clamp(36px,max(min(3.9vw,61px),min(4.9vw,calc(11.4vh - 34px))),76px);
+      --vs-pad:clamp(12px,calc(9vh - 60px),24px); --vs-gap:clamp(7px,calc(4.9vh - 32.2px),13.5px)}
+    .vstrip{padding:var(--vs-pad) clamp(18px,calc(1.9vw - 6px),26px);gap:var(--vs-gap) 18px;flex:none;
+      min-height:calc(var(--fs-hero)*1.14 + var(--vs-chiph) + var(--vs-pad)*2 + var(--vs-gap) + 6px)}
     .vmain{min-height:calc(var(--fs-hero)*1.14)}
     .trplot{height:clamp(64px,calc(52vh - 14.98vw - 83px),24vh)}
     .cta{min-height:36px;padding:0 14px}
