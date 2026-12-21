@@ -97,12 +97,27 @@ function renderWaveCard(st){
    그림의 요소는 한 번만 만들고(axSkeleton) 자리만 바꾼다. 메시지마다 다시 만들면 막대가 움직이지 않는다.
    화면에는 이름 · 숫자 · 표식만 둔다. 읽는 법은 마우스를 올리면 뜬다(title). */
 const axDec=key=>key==="wobble"?2:1;
-function axUnit(key,a){ return (a&&a.unit)||((key==="wobble"||key==="perc")?"%":"dB"); }
-function axNum(key,v,a){ if(!fin(v)) return "–"; const d=axDec(key); return (key==="loud"&&!(a&&a.aux&&a.aux.mode==="dbfs"))?sg(v,d):nf(v,d); }
+/* 화면에 적는 단위와 값. 다섯 가운데 dB 는 둘뿐이고 둘 다 무엇과 견준 것인지 이름이 말한다 — 절대 음압(dB SPL)은 어디에도 없다(마이크를 보정하지 않는다).
+   · 튀는 음 — 봉우리 ÷ 그 양옆 바닥 (dB, 비율)
+   · 크기 — 기준의 가운데와의 차이면 dB(부호를 늘 붙인다), 기준이 없어 녹음된 level 그대로면 dBFS
+   · 고음 쏠림 — 엔진은 2 kHz 위 A-weighted power ÷ 전체를 dB 로 준다. σ · 띠 · 선은 그 dB 값으로 잰 그대로 두고, 숫자만 같은 값을 몫(%)으로 옮겨 적는다: 100·10^(dB/10) */
+const axAbs=a=>!!(a&&a.aux&&a.aux.mode==="dbfs");
+const axShare=v=>100*Math.pow(10,+v/10);
+function axUnit(key,a){ return key==="sharp"?"%":key==="loud"?(axAbs(a)?"dBFS":"dB"):(a&&a.unit)||(key==="tone"?"dB":"%"); }
+function axNum(key,v,a){ if(!fin(v)) return "–";
+  if(key==="sharp"){ const q=axShare(v); return nf(q,q>=9.95?1:2); }
+  const d=axDec(key); return (key==="loud"&&!axAbs(a)?sg(v,d):nf(v,d)).replace("-","\u2212"); }      /* 음수는 z 의 숫자와 같은 빼기 기호로 */
 function axFmt(key,v,a){ return fin(v)?axNum(key,v,a)+" "+axUnit(key,a):"–"; }
+/* 마우스를 올리면 뜨는 풀이에 적는 값: 몫(%)으로 옮겨 적는 고음 쏠림은 σ · 띠 · 선을 재는 dB 값도 함께 적는다('50.2 % (−3.0 dB)').
+   기준의 퍼짐은 엔진이 잰 단위로 적는다 — 고음 쏠림의 퍼짐은 dB 다(% 로는 위아래 폭이 달라 숫자 하나가 못 된다) */
+const axTipV=(key,v,a)=>axFmt(key,v,a)+(key==="sharp"&&fin(v)?" ("+nf(v,1).replace("-","\u2212")+" dB)":"");
+const axSpread=(key,sp,a)=>nf(sp,axDec(key)+1)+" "+(key==="sharp"?"dB":axUnit(key,a));
+/* 이름 아래 괄호 속 영어 feature 이름. 크기는 기준이 없으면 차이가 아니라 level 그대로라 이름이 다르다. 'L_A' 의 밑줄 뒤 한 글자는 아래 첨자로 그린다 */
+const axFeat=(key,a)=>L(key==="loud"&&axAbs(a)?"axFeat_loudAbs":"axFeat_"+key);
+const axFeatTx=t=>String(t).replace(/_/g,""), axFeatHtml=t=>esc(String(t)).replace(/_([A-Za-z0-9])/g,"<sub>$1</sub>");
 function axSub(key,a,st){
   if(key==="tone") return a&&a.aux&&fin(a.aux.hz)?L("axSub_toneHz")(fmtHz(a.aux.hz)):L("axSub_tone");
-  if(key==="loud"){ if(a&&a.aux&&a.aux.mode==="dbfs") return L("axSub_loudAbs"); return L(st==="faults"?"axSub_loudF":"axSub_loud"); }
+  if(key==="loud"){ if(axAbs(a)) return L("axSub_loudAbs"); return L(st==="faults"?"axSub_loudF":"axSub_loud"); }
   return L("axSub_"+key);
 }
 const hasBand=a=>!!(a&&fin(a.center)&&fin(a.spread)&&+a.spread>0&&Array.isArray(a.band)&&fin(a.band[0])&&fin(a.band[1]));
@@ -112,11 +127,12 @@ const axHasZ=a=>!!(a&&fin(a.center)&&fin(a.spread)&&+a.spread>0);
 const AXZ={up:4,upR:2,dn:3,dnR:0.6,lo:-3.8,hi:6.15};
 function axU(z){ z=+z; return z>AXZ.up?AXZ.up+AXZ.upR*(1-AXZ.up/z):z<-AXZ.dn?-(AXZ.dn+AXZ.dnR*(1+AXZ.dn/z)):z; }
 const axYz=z=>(AXZ.hi-axU(z))/(AXZ.hi-AXZ.lo);      /* 0 = 맨 위 · 1 = 맨 아래 */
-/* 기준의 퍼짐이 없을 때의 눈금(화면 전용 값): 축마다 [바닥, 꼭대기]. 크기는 기준의 가운데가 있으면 그 가운데와의 차이(dB)다. */
-const AX_METER={wobble:[0,1.5],tone:[0,40],loud:[-60,0],sharp:[-30,0],perc:[0,10]}, AX_METER_DELTA=[-12,12];
+/* 기준의 퍼짐이 없을 때의 눈금(화면 전용 값): 축마다 [바닥, 꼭대기]. 크기는 기준의 가운데가 있으면 그 가운데와의 차이(dB)다.
+   고음 쏠림은 화면에 적는 몫(%)을 0–100 % 눈금에 세운다. */
+const AX_METER={wobble:[0,1.5],tone:[0,40],loud:[-60,0],sharp:[0,100],perc:[0,10]}, AX_METER_DELTA=[-12,12];
 function axYm(key,v,a){
-  const m=key==="loud"&&!(a&&a.aux&&a.aux.mode==="dbfs")?AX_METER_DELTA:AX_METER[key];
-  let f=(+v-m[0])/(m[1]-m[0]); f=f>0.9?0.9+0.1*(1-0.9/f):Math.max(0,f);
+  const m=key==="loud"&&!axAbs(a)?AX_METER_DELTA:AX_METER[key], x=key==="sharp"?axShare(v):+v;
+  let f=(x-m[0])/(m[1]-m[0]); f=f>0.9?0.9+0.1*(1-0.9/f):Math.max(0,f);
   return 1-f;
 }
 /* '+2.6' · '−0.5' · '+37' — 부호는 늘, 10 아래는 소수 한 자리, 10 부터는 정수 */
@@ -269,12 +285,12 @@ function renderAxes(st){
   /* 그림 아래 둘째 줄 '(영어 feature 이름, 단위)' 는 한 줄에 둔다: 칸이 좁으면 글자를 조금 줄이고(11.5px 까지), 그래도 넘치면 단위를
      셋째 줄의 값 옆으로 옮긴다('(F0 wobble)' · '0.05 %') — 쉼표 뒤에서 접혀 단위만 따로 떨어지지 않게 */
   const fBase=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs-min"))||13, fMin=11.5;
-  const fFull=list.map(a=>`(${L("axFeat_"+a.key)}, ${axUnit(a.key,a)})`), fName=list.map(a=>`(${L("axFeat_"+a.key)})`);
+  const fFull=list.map(a=>`(${axFeat(a.key,a)}, ${axUnit(a.key,a)})`), fName=list.map(a=>`(${axFeat(a.key,a)})`);
   let fSplit=false, fFs=fBase;
   if(sized){
     const g=AX_CTX||(AX_CTX=document.createElement("canvas").getContext("2d")), cs=getComputedStyle($("axF0"));
     g.font=`${cs.fontStyle} ${cs.fontWeight} ${fBase}px ${cs.fontFamily}`;
-    const wd=ts=>Math.max(...ts.map(t=>g.measureText(t).width)), avail=CW-(el.classList.contains("narrow")?2:6)-3, need=wd(fFull);
+    const wd=ts=>Math.max(...ts.map(t=>g.measureText(axFeatTx(t)).width)), avail=CW-(el.classList.contains("narrow")?2:6)-3, need=wd(fFull);
     fSplit=need*fMin/fBase>avail;
     fFs=clamp(Math.floor(fBase*avail/(fSplit?wd(fName):need)*10)/10,fMin,fBase);
   }
@@ -330,13 +346,13 @@ function renderAxes(st){
        눈금만 있을 때는 막대 끝의 숫자가 곧 잰 값이라 셋째 줄을 비워 둔다 */
     const ok=bv!=null, vt=!any?(again?"–":""):!ok?(early&&!lvk?"":key==="wobble"&&!a.dots.some(d=>d.v!=null)&&!early?L("noTrack"):"–"):axNum(key,bv,a);
     setHtml($("axNm"+k),`<i class="axsw"></i><span>${esc(L("axName_"+key))}</span>`);
-    setText($("axF"+k),fSplit?fName[k]:fFull[k]);
+    setHtml($("axF"+k),axFeatHtml(fSplit?fName[k]:fFull[k]));
     setText($("axV"+k),zMode?(ok&&any&&fSplit?axFmt(key,bv,a):vt||"\u00a0"):ok?"":vt); setCls($("axV"+k),"axv"+(early?" early":""));
     /* 마우스를 올리면: 무엇을 재는지 · 기준(가운데 · 퍼짐 · 개수) · 이 모터(잰 값 · z) · 선 · σ 읽는 법 */
-    const what=key!=="loud"?L("axTip_"+key):(a.aux&&a.aux.mode==="dbfs")||st==="s0"?L("axTip_loudAbs"):L(fOnly?"axTip_loudF":"axTip_loud");
+    const what=key!=="loud"?L("axTip_"+key):axAbs(a)||st==="s0"?L("axTip_loudAbs"):L(fOnly?"axTip_loudF":"axTip_loud");
     const tip=[L("axName_"+key)+" — "+what,axSub(key,a,st)], nref=(a.ref||[]).filter(fin).length, zt=zMode&&bz!=null?axZtx(bz)+"σ":"";
-    if(c!=null) tip.push(L(fOnly?"axTipRefF":"axTipRef")(axFmt(key,c,a),hz?nf(sp,axDec(key)+1)+" "+axUnit(key,a):"",nref?L(fOnly?"axTipN_f":oneRef(st)?"axTipN_b":"axTipN_m")(nref):""));
-    if(ok) tip.push(L(v?"axTipMix":early?"axTipNow":"axTipMe")(axFmt(key,bv,a),zt));
+    if(c!=null) tip.push(L(fOnly?"axTipRefF":"axTipRef")(axTipV(key,c,a),hz?axSpread(key,sp,a):"",nref?L(fOnly?"axTipN_f":oneRef(st)?"axTipN_b":"axTipN_m")(nref):""));
+    if(ok) tip.push(L(v?"axTipMix":early?"axTipNow":"axTipMe")(axTipV(key,bv,a),zt));
     if(eds.length) tip.push(L("axTipLine")(eds.join(" · ")));
     if(zMode) tip.push(L("axTipSigma"));
     const tt=tip.join("\n"); setAttr($("axC"+k),"title",tt); setAttr($("axN"+k),"title",tt);
