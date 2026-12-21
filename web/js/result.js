@@ -282,9 +282,9 @@ function renderAxes(st){
   axCss(ech,"--axbw",bw.toFixed(1)+"px"); axCss(ech,"--axs",sh+"px");
   const ps=getComputedStyle($("axPlot")), padT=parseFloat(ps.paddingTop)||0, padB=parseFloat(ps.paddingBottom)||0, LH=$("axL0").offsetHeight||22;
   const minF=3/SH, aria=[]; let anyBand=false, anyEdge=false, nDot=0;
-  /* 그림 아래 둘째 줄 '(영어 feature 이름, 단위)' 는 한 줄에 둔다: 칸이 좁으면 글자를 조금 줄이고(11.5px 까지), 그래도 넘치면 단위를
+  /* 그림 아래 둘째 줄 '(영어 feature 이름, 단위)' 는 한 줄에 둔다: 칸이 좁으면 글자를 조금 줄이고(11px 까지 — 글꼴마다 폭이 몇 % 씩 달라 여유를 둔다), 그래도 넘치면 단위를
      셋째 줄의 값 옆으로 옮긴다('(F0 wobble)' · '0.05 %') — 쉼표 뒤에서 접혀 단위만 따로 떨어지지 않게 */
-  const fBase=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs-min"))||13, fMin=11.5;
+  const fBase=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs-min"))||13, fMin=11;
   const fFull=list.map(a=>`(${axFeat(a.key,a)}, ${axUnit(a.key,a)})`), fName=list.map(a=>`(${axFeat(a.key,a)})`);
   let fSplit=false, fFs=fBase;
   if(sized){
