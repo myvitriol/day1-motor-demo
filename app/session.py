@@ -98,6 +98,12 @@ def votes(windows) -> list:
     return out
 
 
+def passed(windows) -> list:
+    """결과의 windows 에서 단위마다 '쓸 수 있는 10초였나'(체크 통과) — 녹음 순서 그대로. 기록 화면의 5축 그림이 못 쓰는 단위의 점을
+    빼는 데 쓴다(데모 화면은 결과의 windows 로 같은 일을 한다)."""
+    return [(w.get("check") or {}).get("ok") is not False for w in windows or []]
+
+
 def audio_digest(audio) -> str:
     """소리 전체(float32 sample)의 digest — 같은 소리를 두 번 담았는지 본다."""
     return hashlib.blake2b(np.ascontiguousarray(audio, dtype=np.float32), digest_size=16).hexdigest()
@@ -198,7 +204,8 @@ class Take:
             self.disp = res["disp"]
         if self.analysis is None or self.analysis["applied_rev"] <= applied_rev:
             self.analysis = {"applied_rev": applied_rev, "axes": res.get("axes"), "verdict": res.get("verdict"),
-                             "units": votes(res.get("windows")), "state": res.get("state"), "scene": res.get("scene")}
+                             "units": votes(res.get("windows")), "passed": passed(res.get("windows")),
+                             "state": res.get("state"), "scene": res.get("scene")}
 
     def judged(self, pos, applied_rev=None) -> dict:
         """마지막 분석 {applied_rev, axes, verdict, state, scene} — 판정은 판정 기준 자리 pos 로 읽는다. applied_rev 를 주면 그 기준으로
@@ -682,10 +689,11 @@ class Session:
             }
 
     def session_snapshot(self, pos=C.DIAL_DEFAULT) -> dict:
-        """녹음 목록 — 안/밖은 지금 적용본으로 잰 것만, 판정 기준 자리 pos 로 읽는다."""
+        """녹음 목록 — 안/밖은 지금 적용본으로 잰 것만, 판정 기준 자리 pos 로 읽는다. now_s = 줄의 t_s 와 같은 시계로 본 지금
+        (화면이 t_s 를 벽시계 시각으로 옮길 때 쓴다)."""
         with self.lock:
             return {"recs": [self.recs[r].summary(self.t0, pos, self.applied_rev) for r in self.order if r in self.recs],
-                    "counts": self.counts(), "session_rev": self.session_rev}
+                    "counts": self.counts(), "session_rev": self.session_rev, "now_s": round(time.time() - self.t0, 1)}
 
     # ── 예시 · 외부 녹음 ───────────────────────────────────────
     def _load_examples(self):

@@ -245,9 +245,9 @@ document.addEventListener("pointerdown",e=>{
 });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ const m=$("srcMenu"); if(m&&!m.hidden){ m.hidden=true; $("devBtn").focus(); } } });
 
-/* ── 화면 전환: 한 문서 · 두 화면. 숨은 캔버스는 0 크기라 보일 때 다시 맞추고 그린다. ── */
+/* ── 화면 전환: 한 문서 · 세 화면(데모 · 셋업 · 기록). 숨은 캔버스는 0 크기라 보일 때 다시 맞추고 그린다. ── */
 function setView(v){
-  if(v!=="demo"&&v!=="setup") return;
+  if(v!=="demo"&&v!=="setup"&&v!=="log") return;
   S.view=v; document.body.dataset.view=v;
   $("srcMenu").hidden=true;
   scrollTo(0,0);
@@ -259,7 +259,15 @@ ACT.openSetup=()=>{
   if(liveView()&&S.phase==="listening"&&S.purpose==="inspect") stopTake();
   setView("setup");
 };
-ACT.closeSetup=()=>setView("demo");
+/* 기록 화면도 셋업 화면처럼 검사를 멈춰 두고 연다 — 10초를 넘긴 녹음은 결과가 나와 목록 맨 위에 선다 */
+ACT.openLog=()=>{
+  const cut=liveView()&&S.phase==="listening"&&S.purpose==="inspect";
+  if(cut) stopTake();
+  stopResultAudio();
+  if(typeof logOpen==="function") logOpen(cut);
+  setView("log");
+};
+ACT.closeSetup=()=>{ if(S.view==="log") stopResultAudio(); setView("demo"); };      /* '데모 화면' 단추 — 셋업 · 기록 화면이 함께 쓴다 */
 
 /* ── 헤더 ───────────────────────────────────────────────────── */
 const ICON={
@@ -282,6 +290,7 @@ const ICON={
   back:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
   warn:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.4v.1"/></svg>',
   info:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg>',
+  list:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.2 6.5h.1M4.2 12h.1M4.2 17.5h.1" stroke-width="3"/></svg>',
 };
 /* 듣기 단추의 아이콘 한 쌍: 멈춰 있으면 ▶, 소리가 나는 동안(.playing)은 ■ — CSS(.pico)가 하나만 보인다 */
 const PICO='<span class="pico">'+ICON.play+ICON.stopSm+'</span>';
@@ -313,6 +322,7 @@ function pillInfo(){
   const ph=S.phase, pur=S.purpose||"inspect", r=S.result, file=fileDev(), tk=takeNow(), lv=liveView();
   if(!online()||!S.hello){ const lost=S.hello&&!S.conn; return {tone:"still",icon:"spin",text:lost?L("lost"):L("connecting"),tip:lost?L("lostTip"):""}; }
   if(S.view==="setup"&&!(lv&&pur!=="inspect")) return {tone:"still",icon:"set",text:L("pSetup"),tip:L("pSetupTip")};
+  if(S.view==="log") return lv?{tone:"run",icon:"spin",text:L("pFinish"),tip:L("pTipFinish")}:{tone:"still",icon:"list",text:L("pLog"),tip:L("pLogTip")};
   if(lv&&ph==="finishing") return {tone:"run",icon:"spin",text:L("pFinish"),tip:L("pTipFinish")};
   if(lv){
     const t=tk&&fin(tk.t_s)?+tk.t_s:0, d=tk&&fin(tk.target_s)?+tk.target_s:targetOf(pur), keep=keepable(tk), lab=(tk&&tk.label)||"";
@@ -431,6 +441,9 @@ function paintHeader(){
             (!bk&&sb.dirty?`<span class="dirty">${esc(L("sbDirty"))}</span>`:""));
   setAttr(b,"title",bk?"":sb.tip);
   setHtml($("bBack"),ICON.back+esc(L("backDemo")));
+  /* 기록 단추 — 오늘 검사한 녹음의 수(목록의 줄 수)를 옆에 적는다 */
+  { const n=typeof logCount==="function"?logCount():0;
+    setHtml($("bLog"),ICON.list+esc(L("logBtn"))+`<span class="st">${n}</span>`); setAttr($("bLog"),"title",L("logBtnTip")); }
   const mb=$("mapBusy"); if(mb){ setHidden(mb,!bk); if(bk) setHtml(mb,ICON.spinSm+esc(busyTx(bk))); }
   const ss=S.st&&fin(S.st.session_s)?S.st.session_s:null;
   if(ss!=null){ const t=Math.max(0,Math.floor(ss)); const h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=t%60;
@@ -596,6 +609,7 @@ H.hello=function(m){
   S.wins=(m.take&&Array.isArray(m.take.windows)?m.take.windows:[]).filter(w=>w&&w.idx!=null&&!oldRef(w));      /* 도중에 붙은 탭 — 그때까지의 단위를 같이 받는다 */
   S.busy=(sp&&sp.busy)||null;
   if(m.session){ S.session=m.session; S.sessionRev=m.session.session_rev; if(m.session.counts) S.counts=m.session.counts; }
+  if(typeof logHello==="function") logHello(m);      /* 기록 화면의 목록 — 장부(session.recs)는 hello 에만 실려 온다. 그 뒤로는 결과가 올 때마다 화면이 잇는다(log.js) */
   S.result=m.last_result&&!oldRef(m.last_result)?m.last_result:null; S.variants=m.last_variants||null;
   resetResultView();
   /* 다시 이었으면 그사이 흐름은 받지 못했다 — 옛 흐름 버퍼에 새 프레임을 이으면 시작 표시가 어긋난다 */
@@ -658,6 +672,7 @@ function renderAll(){
   paintHeader();
   try{ renderDemo(); }catch(e){ console.error("[page] demo render failed",e); }
   try{ renderSetup(); }catch(e){ console.error("[page] setup render failed",e); }
+  try{ if(typeof renderLog==="function") renderLog(); }catch(e){ console.error("[page] record render failed",e); }
 }
 function markStatic(){ S.staticDirty=true; }
 

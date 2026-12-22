@@ -1157,7 +1157,7 @@ def serve(args):
                                 "dur_s": rec.dur_s, "n_win": rec.n_win, "n_block": rec.n_block, "check": rec.check,
                                 "disp": rec.disp, "axes": an.get("axes"), "verdict": an.get("verdict"),
                                 "state": an.get("state"), "scene": an.get("scene"), "applied_rev": an.get("applied_rev"),
-                                "noise": rec.noise_info if noise else None}
+                                "pass": an.get("passed"), "noise": rec.noise_info if noise else None}
                         return Response(dumps(body), media_type="application/json")
         except Exception as e:
             with session.lock:

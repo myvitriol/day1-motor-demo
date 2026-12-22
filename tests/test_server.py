@@ -925,6 +925,8 @@ def one_dial_position():
     r = Hand()
     r.base(-20.0)
     tid, _ = r.take("inspect", 30, -18.88, 60)                               # r 1.1: in at 1.25, out at 1.0
+    led = r.ctrl.hello_state()["session"]
+    check("the ledger says its own clock", isinstance(led.get("now_s"), float) and led["now_s"] >= [x for x in led["recs"] if x["id"] == tid][0]["t_s"] >= 0, led.get("now_s"))
 
     def places():
         h, rec = r.ctrl.hello_state(), r.session.get(tid)
@@ -2654,6 +2656,8 @@ def server_real_time():
         info = json.loads(body, parse_constant=_no_const)
         check("take details", code == 200 and info["label"] == "M01" and len(info["axes"]) == 5 and info["disp"]["cols"] > 0
               and info["verdict"]["r"] == res["verdict"]["r"], sorted(info))
+        check("take details say which 10 s units passed the check", info.get("pass") == [w["check"]["ok"] is not False for w in res["windows"]]
+              and len(info["pass"]) == len(info["axes"][0]["dist"]) == info["n_win"], info.get("pass"))
         check("unknown recordings are 404", s.get("/rec/R9999.wav")[0] == 404 and s.get("/rec/R9999")[0] == 404 and s.get("/src/example/nope.wav")[0] == 404)
         c = Tab(s.port)
         check("a reconnecting tab gets the result back", c.hello["phase"] == "result" and c.hello["last_result"]["rec"]["id"] == res["rec"]["id"])

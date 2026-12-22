@@ -36,8 +36,9 @@
   button{font:inherit;color:inherit}
   .mono{font-family:var(--mono)}
   [hidden]{display:none!important}
-  /* 화면 둘(데모 · 셋업)은 한 문서 안에서 body[data-view] 로만 바뀐다 — 소켓 · 상태 · 소리 제스처를 잃지 않게 */
-  body[data-view="demo"] .setup-only, body[data-view="setup"] .demo-only{display:none!important}
+  /* 화면 셋(데모 · 셋업 · 기록)은 한 문서 안에서 body[data-view] 로만 바뀐다 — 소켓 · 상태 · 소리 제스처를 잃지 않게 */
+  body:not([data-view="demo"]) .demo-only, body:not([data-view="setup"]) .setup-only, body:not([data-view="log"]) .log-only,
+  body[data-view="demo"] .back-only{display:none!important}
 
   /* ── header ─────────────────────────────────────────────────── */
   header{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid var(--line)}
@@ -760,6 +761,66 @@
   /* 리포트는 다음 판(화면 자리만 둔다 — 머리의 리포트 단추는 그때 다시 단다) */
   #pageReport{display:none}
   @media print{ header,main,#toast,.menu{display:none!important} #pageReport{display:block!important} }
+
+  /* ── 기록 화면 ───────────────────────────────────────────────
+     왼쪽 = 오늘 검사한 녹음의 목록(새것이 위), 오른쪽 = 고른 녹음 하나: 판정 → 파형 · 스펙트로그램 → 소리 5축.
+     화면은 스크롤 없이 창에 맞춘다 — 녹음이 많으면 목록 안에서만 넘긴다. 5축 그림은 데모 화면의 .ax* 모양을 그대로 쓴다. */
+  body[data-view="log"]{height:100vh;display:flex;flex-direction:column}
+  body[data-view="log"]>header{flex:none}
+  main.logv{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 20px 20px;display:grid;grid-template-columns:minmax(300px,.74fr) minmax(0,1.6fr);gap:16px;align-items:stretch}
+  .lglist,.lgdet{min-height:0}
+  .lglist{gap:10px;padding:18px 14px 12px 18px}
+  .lglist .ch{padding-right:8px}
+  .lgsum{margin-left:auto;display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+  .lgsum .kchip{font-weight:700;border-color:transparent;background:var(--g2);color:var(--tx2)}
+  .lgsum .kchip.in{background:var(--accsoft);color:var(--acctx)} .lgsum .kchip.out{background:var(--orgsoft);color:var(--orgtx)}
+  .lgsum .kchip.hold{background:var(--ambsoft);color:var(--amb)}
+  .lgrows{flex:1 1 0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 6px 2px 2px}
+  .lgrow{flex:none;display:grid;grid-template-columns:minmax(52px,auto) minmax(0,1fr) auto auto;align-items:center;gap:4px 12px;min-height:56px;padding:8px 10px 8px 14px;
+         border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;text-align:left}
+  .lgrow:hover{border-color:var(--g5)}
+  .lgrow:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  .lgrow.sel{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+  .lgrow .nm{font-size:var(--fs-title);font-weight:800;line-height:1.1;letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
+  .lgrow .tm{display:block;margin-top:3px;font-family:var(--mono);font-size:var(--fs-min);font-weight:400;line-height:1;letter-spacing:0;color:var(--tx2)}
+  .lgrow .vd{justify-self:start;display:inline-flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+  .lgtag{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:30px;padding:0 12px;border-radius:999px;font-size:var(--fs-key);font-weight:800;line-height:1;
+         background:var(--g2);color:var(--tx2);white-space:nowrap}
+  .lgtag.in{background:var(--accsolid);color:#fff} .lgtag.out{background:var(--orgsolid);color:#fff} .lgtag.hold{background:var(--ambsoft);color:var(--amb)}
+  .lgrow .why{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-min);font-weight:700;color:var(--amb)}
+  .lgrow .why.q{font-weight:500;color:var(--tx2)}      /* 판정이 없는 까닭(기준 바뀜 · 기준 없음) — 경고가 아니다 */
+  .lgrow .sc{justify-self:end;font-family:var(--mono);font-size:var(--fs-title);font-weight:600;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}
+  .lgrow .sc.none{color:var(--tx3);font-weight:400}
+  .lgplay{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--g4);background:#fff;cursor:pointer;color:var(--tx)}
+  .lgrow .lgplay{pointer-events:auto}      /* 줄(data-act) 안의 단추다 — '[data-act] *' 규칙이 끈 클릭을 이 단추에만 되살린다 */
+  .lgplay:hover{border-color:var(--acc);color:var(--acctx)}
+  .lgplay.playing{background:var(--accsolid);border-color:var(--accsolid);color:#fff}
+  .lgfoot{flex:none;padding:0 8px 0 2px;font-size:var(--fs-min);line-height:1.4;color:var(--tx3)}
+  .lgdet{gap:12px;padding:18px 22px 14px}
+  .lgdet .ch{align-items:center;flex-wrap:nowrap;min-width:0}
+  .lgdet .ch h2{font-size:var(--fs-num);font-weight:800;line-height:1.1;letter-spacing:-.02em}
+  .lgdet .ch .kf{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:var(--fs-min);color:var(--tx2);white-space:nowrap}
+  .lgdet .ch .listen{margin-left:auto;flex:none}
+  .lgv{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;min-height:64px;padding:10px 18px;border-radius:12px;background:var(--g1);min-width:0}
+  .lgv.in{background:var(--accsoft)} .lgv.out{background:var(--orgsoft)} .lgv.hold{background:var(--ambsoft2)}
+  .lgv .w{font-size:var(--fs-num);font-weight:800;line-height:1.14;letter-spacing:-.025em;color:var(--tx2);white-space:nowrap}
+  .lgv.in .w{color:var(--acctx)} .lgv.out .w{color:var(--orgsolid)} .lgv.hold .w{color:var(--amb)}
+  .lgv .cs{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+  .lgv .s{margin-left:auto;display:inline-flex;align-items:baseline;gap:9px;white-space:nowrap}
+  .lgv .s .k{font-size:var(--fs-key);font-weight:700;color:var(--tx2)}
+  .lgv .s b{font-family:var(--mono);font-size:var(--fs-num);font-weight:600;line-height:1;letter-spacing:-.03em;color:var(--ink)}
+  .lgv .s .ln{font-size:var(--fs-min);font-weight:700;color:var(--acctx)}
+  .lgplots{flex:1.15 1 0;min-height:150px;display:flex;flex-direction:column;gap:4px;position:relative;cursor:pointer}
+  .lgplots .plot.w{flex:none;height:clamp(40px,6.4vh,64px)}
+  .lgplots .plot.s{flex:1 1 0;min-height:96px;border-radius:10px;overflow:hidden;background:#440154}
+  .lghead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px rgba(255,255,255,.85);pointer-events:none}
+  .lgax{flex:1 1 0;min-height:190px;display:flex;flex-direction:column;gap:4px}
+  .lgax .axchart{flex:1 1 0;height:auto;--axpt:26px}
+  .lgax .axcol{cursor:help}
+  .lgmsg{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:12px;background:var(--g1);border:1px dashed var(--g4);padding:24px}
+  .lgmsg>b{font-size:var(--fs-title);font-weight:700;color:var(--tx2)}
+  .lgmsg>span{font-size:var(--fs-body);color:var(--tx2)}
+  @media (max-width:900px){ main.logv{grid-template-columns:minmax(0,1fr);overflow:auto} .lgrows{max-height:40vh} }
 </style>
 </head>
 <body data-view="demo">
@@ -782,8 +843,8 @@
     </div>
     <div class="hright">
       <button class="setupbtn demo-only" id="bSetup" data-act="openSetup"></button>
-      <!-- 리포트 단추는 리포트 화면(#pageReport)이 생길 때 다시 둔다 — 눌러도 아무 일도 없는 단추는 두지 않는다 -->
-      <button class="setupbtn setup-only" id="bBack" data-act="closeSetup"></button>
+      <button class="setupbtn demo-only" id="bLog" data-act="openLog"></button>
+      <button class="setupbtn back-only" id="bBack" data-act="closeSetup"></button>
       <span class="exchip setup-only" data-i18n="exChipDial" data-i18n-title="exChip"></span>
       <div class="stat" data-i18n-title="session"><b class="mono" id="sess">00:00:00</b></div>
       <div class="stat cnt demo-only" id="cntBox"><span data-i18n="cntK"></span><b id="cnt">0</b></div>
@@ -836,6 +897,9 @@
 
 <main class="setup setup-only" id="viewSetup"></main>
 
+<!-- 기록 화면: 오늘 검사한 녹음의 목록 + 고른 녹음 하나(판정 · 소리 · 스펙트로그램 · 5축). 안은 js/log.js 가 채운다 -->
+<main class="logv log-only" id="viewLog"></main>
+
 <div id="pageReport"></div>
 <div id="toast"></div>
 
@@ -847,6 +911,7 @@
 <script src="js/result.js"></script>
 <script src="js/map.js"></script>
 <script src="js/setup.js"></script>
+<script src="js/log.js"></script>
 <script>boot();</script>
 </body>
 </html>

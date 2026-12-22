@@ -136,7 +136,7 @@ def hello_msg(eng, setup, counts):
             "ab": {"part_s": float(C.AB_PART_S), "repeat": int(C.AB_REPEAT)},
             "map_axis_deg": {k: float(v) for k, v in C.MAP_AXIS_DEG.items()},
             "paused": True, "rev": 3, "phase": "standby", "purpose": "inspect", "take": None,
-            "setup": setup, "session": {"recs": [], "counts": counts, "session_rev": 10},
+            "setup": setup, "session": {"recs": [], "counts": counts, "session_rev": 10, "now_s": 600.0},
             "last_result": None, "last_variants": None}
 
 
@@ -223,7 +223,8 @@ def rec_body(eng, tk):
     """GET /rec/{id}: display bundle + the five axes of that recording against the applied reference."""
     r = eng.analyse(tk.id, tk.label, tk.x, role=tk.role, meta={"motor": tk.motor, "role": tk.role})
     return {"id": tk.id, "label": tk.label, "role": tk.role, "dur_s": tk.dur_s, "check": r["rec"]["check"],
-            "disp": r["disp"], "axes": r["axes"], "verdict": r["verdict"], "state": r["state"], "applied_rev": APPLIED_REV}
+            "disp": r["disp"], "axes": r["axes"], "verdict": r["verdict"], "state": r["state"], "applied_rev": APPLIED_REV,
+            "pass": [(w.get("check") or {}).get("ok") is not False for w in r.get("windows") or []]}
 
 
 # ── scenes ────────────────────────────────────────────────────────
@@ -315,7 +316,41 @@ def scenes():
         "faults": (True, [], five, m("fault_wobble"), False),
         "faults_two": (True, [], five[:2], m("fault_hiss"), False),
         "faults_one": (True, [], five[:1], m("fault_hiss"), False),
+        # the record screen (?view=log): the session already holds earlier inspections - ledgers() - and the shown take is the newest
+        "range_log": (True, six, (), m("fault_tick", n=7), True),
+        "base_log": (True, ["motorA_ref"], (), m("motorA_tone", n=3, motor=None), True),
+        "s0_log": (True, [], (), m("fault_tone", n=2), False),
     }
+
+
+def ledgers():
+    """name -> earlier inspections of the session, oldest first: (example, samples | None, measured under the applied reference).
+    False = measured before the reference changed: the ledger row then carries no verdict, as session.summary() writes it
+    (GET /rec/{id} measures it again under the applied reference when the row is opened)."""
+    return {
+        "range_log": [("normal_07", None, False), ("fault_tone", None, True), ("normal_08", None, True), ("fault_hiss", None, True),
+                      ("normal_08", level_ramp(audio("normal_08"), 18.0), True),            # held: not one usable unit
+                      ("normal_07", level_bump(audio("normal_07"), 12.0, 14.5, 9.0), True)],  # some units left out
+        "base_log": [("motorA_later", None, True), ("motorA_tick", None, True)],
+        "s0_log": [("normal_07", None, True)],
+    }
+
+
+def ledger_rows(eng, name, recs):
+    """The session ledger of a record-screen fixture (hello.session.recs, as session.summary() writes a row) + the
+    GET /rec/{id} body of each recording."""
+    rows = []
+    for k, (ex, x, cur) in enumerate(ledgers().get(name, [])):
+        tk = Take("R%04d" % (30 + k), "M%02d" % (k + 1), ex, "test", x=x, motor=None if ex.startswith("motorA") else "item")
+        body = rec_body(eng, tk)
+        recs[tk.id] = body
+        vd = body["verdict"] or {}
+        rows.append({"id": tk.id, "label": tk.label, "role": "test", "motor": tk.motor, "dur_s": tk.dur_s,
+                     "n_win": max(0, (len(tk.x) - WIN) // HOP + 1), "n_block": len(tk.x) // WIN, "trigger": "manual",
+                     "check": body["check"], "memo": "", "t_s": 95.0 + 83.0 * k,
+                     "applied_rev": APPLIED_REV if cur else APPLIED_REV - 1,
+                     "verdict": vd.get("kind") if cur else None, "r": vd.get("r") if cur else None})
+    return rows
 
 
 def build(name, spec, engines, out):
@@ -340,6 +375,11 @@ def build(name, spec, engines, out):
     for rid in (res["nearest"]["normal"], res["nearest"]["sample"]):
         if rid in by_id and rid not in recs:
             recs[rid] = rec_body(eng, by_id[rid])
+    rows = ledger_rows(eng, name, recs)
+    if rows:                                    # the record screen opens the shown take too
+        recs[tk.id] = rec_body(eng, tk)
+        msgs[0]["session"]["recs"] = rows
+        msgs[0]["session"]["counts"] = {"setup": n_setup, "inspect": len(rows) + 1, "total": n_setup + len(rows) + 1}
     body = {"name": name, "note": NOTE, "messages": msgs, "recs": recs, "live": live}
     p = out / (name + ".json")
     with open(p, "w", encoding="utf-8") as f:

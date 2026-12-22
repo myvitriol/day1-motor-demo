@@ -852,6 +852,7 @@ function evChips(v){
 
 /* ── 결과 메시지 ───────────────────────────────────────────── */
 H.result=function(m){
+  if(typeof logPut==="function") logPut(m);      /* 기록 화면의 목록에 잇는다 — 아래에서 화면에 올리지 않는 결과도 녹음은 장부에 있다 */
   if(oldRef(m)) return;                  /* 새 기준이 적용된 뒤에 도착한 옛 기준의 결과는 버린다 */
   /* rev 가 앞서 본 것보다 작은 결과: 듣는 중(또는 시작을 누른 뒤)이면 다시 듣기 전의 늦은 결과라 버린다. 듣는 중이 아니면 서버가 지금 쥔
      결과를 다시 보낸 것이다(취소 · 너무 짧은 녹음 뒤에 앞 결과가 다시 뜰 때, 어긋난 요청의 답) — 그 결과는 처음 만든 때의 rev 를 그대로
@@ -896,6 +897,7 @@ function dropStaleResult(){
    끝내 오지 않으면(다시 잴 수 없는 녹음) 12초 뒤에 그 녹음도 내린다.
    듣는 중에 새 기준이 적용돼도 같은 까닭으로 온다 — 앞 결과도, 지금 녹음의 옛 기준 점수도 모두 버린다(live.js dropWins). */
 H.result_clear=function(m){
+  if(m&&m.reason==="session"&&typeof logClear==="function") logClear();      /* 세션을 비웠다 — 검사 녹음도 서버에서 사라졌다 */
   const r=S.result, ref=!!m&&m.reason==="reference", keep=ref&&!liveView()&&r&&r.rec;
   S.result=keep?{pending:true,rec:r.rec,audio:r.audio,disp:r.disp,level:r.level,embedding:r.embedding}:null; S.variants=null;
   if(ref&&liveView()) dropWins();

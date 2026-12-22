@@ -4,7 +4,8 @@
    the page's own message handlers (H.*), answers GET /rec/{id} from the file's "recs", and emulates the server's take flow
    (listening → finishing → result) so the screen can be clicked through without a server. Production pages never load it.
 
-   URL options:  fixture=<name>  view=setup  tab=a|b|c|d  sel=0..3  dial=-1|0|1  lang=en
+   URL options:  fixture=<name>  view=setup|log  tab=a|b|c|d  sel=0..3  dial=-1|0|1  lang=en
+                 pick=<label>    with view=log: open this recording (M02 …) instead of the newest
                  noresult=1      the reference is applied but nothing has been inspected yet
                  live=1          start listening at once (the fixture's take streams at 10 Hz)
                  at=<s>          with live: jump to this many seconds into the take (its windows arrive at once)
@@ -95,6 +96,7 @@ FX.start=function(name){
     if(QS.get("sel")!=null){ S.sel=+QS.get("sel")||0; renderAll(); markStatic(); }
     if(QS.get("tab")){ const b=document.querySelector(`#specSeg [data-v="${QS.get("tab")}"]`); if(b) b.click(); }
     if(QS.get("view")==="setup") setView("setup");
+    if(QS.get("view")==="log"){ setView("log"); const x=QS.get("pick")&&LOG.rows.find(r=>r.label===QS.get("pick")); if(x){ logPick(x.id); renderLog(); } }
     if(QS.get("pending")==="1") dispatch({type:"result_clear",reason:"reference"});
     if(live) FX.run({purpose:QS.get("purpose")||"inspect", at:+QS.get("at")||0, hold:QS.get("hold")==="1", input:QS.get("input"), quiet:+QS.get("quiet")||0});
     else FX.idle();
