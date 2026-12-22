@@ -175,16 +175,16 @@
   .axhead .chips{margin-left:auto;display:inline-flex;min-width:0}
   .axhead .chips .chip{min-width:0;max-width:100%;font-size:var(--fs-min);height:26px}
   .axct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .axchart{display:flex;flex-direction:column;height:230px;min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px}
+  .axchart{display:flex;flex-direction:column;height:calc(234px + var(--axsh));min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px;--axsh:clamp(44px,8vh,84px)}
   .axplot{flex:1 1 0;min-height:0;padding:var(--axpt) 0 var(--axpb) var(--axg)}
   .axarea{position:relative;height:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   .axzlab{position:absolute;right:100%;margin-right:6px;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--tx2);white-space:nowrap}
   .axcol{position:relative;min-width:0;cursor:help}
-  .axcol[data-k="wobble"],.axn[data-k="wobble"]{--axc:var(--ax-wobble)}
-  .axcol[data-k="tone"],.axn[data-k="tone"]{--axc:var(--ax-tone)}
-  .axcol[data-k="loud"],.axn[data-k="loud"]{--axc:var(--ax-loud)}
-  .axcol[data-k="sharp"],.axn[data-k="sharp"]{--axc:var(--ax-sharp)}
-  .axcol[data-k="perc"],.axn[data-k="perc"]{--axc:var(--ax-perc)}
+  .axcol[data-k="wobble"],.axn[data-k="wobble"],.axsp[data-k="wobble"]{--axc:var(--ax-wobble)}
+  .axcol[data-k="tone"],.axn[data-k="tone"],.axsp[data-k="tone"]{--axc:var(--ax-tone)}
+  .axcol[data-k="loud"],.axn[data-k="loud"],.axsp[data-k="loud"]{--axc:var(--ax-loud)}
+  .axcol[data-k="sharp"],.axn[data-k="sharp"],.axsp[data-k="sharp"]{--axc:var(--ax-sharp)}
+  .axcol[data-k="perc"],.axn[data-k="perc"],.axsp[data-k="perc"]{--axc:var(--ax-perc)}
   .axcol>i,.axcol>span{position:absolute}
   .axband{left:3%;right:3%;border-radius:6px;background:var(--g3)}
   .axzero{left:0;right:0;height:0;margin-top:-1px;border-top:1.5px solid var(--g6)}
@@ -223,6 +223,24 @@
   .axlab.early .axz{color:var(--tx2)}
   .outtag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--orgsolid);
           font-size:var(--fs-min);font-weight:700;line-height:1;color:#fff;white-space:nowrap}
+  /* 막대 아래의 꺾은선 줄(칸마다 하나): 10초 단위의 값을 시간 순으로 — 띠 · 가운데 줄 · 점선은 위 막대와 같은 값, 세로 자는 축마다 따로 */
+  .axspk{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:var(--axsh);margin-top:4px;padding:0 0 0 var(--axg)}
+  .axsp{position:relative;min-width:0;margin:0 9px;cursor:help}
+  .axsp>i{position:absolute}
+  .axsp>.b{left:0;right:0;border-radius:5px;background:var(--g3)}
+  .axsp>.c{left:0;right:0;height:0;margin-top:-.5px;border-top:1px solid var(--g5)}
+  .axsp>.e{left:0;right:0;height:1px;margin-top:-.5px;background:repeating-linear-gradient(90deg,var(--g6) 0 5px,transparent 5px 9px)}      /* 위 막대의 점선보다 옅게 — 선이 먼저 보이게 */
+  .axsp>.t{left:0;right:0;top:0;bottom:0;border-radius:6px;background:var(--g1)}      /* 띠가 없을 때(기준 없음 · 아직 단위 없음): 옅은 바탕 */
+  .axsp>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+  .axsp .l{stroke:var(--axc);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+  .axsp .l.x{stroke:var(--g6);stroke-width:1.5;stroke-dasharray:3 3}
+  .axsp>.d{width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--axc);box-shadow:0 0 0 1.25px var(--card)}
+  .axsp>.d.s{width:4px;height:4px;margin:-2px 0 0 -2px;box-shadow:none}      /* 단위가 촘촘할 때: 선 위의 작은 마디 */
+  .axsp>.d.end{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;box-shadow:0 0 0 1.5px var(--card)}      /* 마지막 단위 */
+  .axsp>.d.x{background:var(--card);box-shadow:0 0 0 1.5px var(--g6)}      /* 쓸 수 없는 단위: 빈 점 */
+  .axsp>.d.s.x{box-shadow:0 0 0 1.25px var(--g6)}
+  .axsp>.d.new{z-index:1;box-shadow:0 0 0 1.5px var(--card),0 0 0 3px var(--ink);animation:axin .3s ease-out}      /* 듣는 동안 가장 새 단위 */
+  .axpanel.nosp .axspk,.lgax.nosp .axspk{display:none}
   /* 그림 아래 세 줄(이름 · (feature, 단위) · 값)은 칸끼리 같은 줄에 선다: 줄마다 grid 의 한 행(.axn 은 상자 없이 title 만 준다) */
   .axfoot{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;padding:5px 0 0 var(--axg)}
   .axn{display:contents;cursor:help}
@@ -251,7 +269,7 @@
   .axpanel.narrow:not(.tight) .axlab.o{flex-direction:column;gap:2px}
   .axpanel.narrow:not(.tight) .axlab.o .axz{font-size:var(--fs-title)}
   .axpanel.narrow:not(.tight) .axlab.o .outtag{height:18px}
-  @media (prefers-reduced-motion:reduce){ .axbar,.axnow,.axcmp,.axlab{transition:none} .axdot{animation:none} }
+  @media (prefers-reduced-motion:reduce){ .axbar,.axnow,.axcmp,.axlab{transition:none} .axdot,.axsp>.d.new{animation:none} }
   .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);
         font-weight:700;white-space:nowrap;background:var(--g2);color:var(--tx)}
   .chip.live{background:var(--blusoft);color:var(--blutx)}
@@ -810,12 +828,14 @@
   .lgv .s .k{font-size:var(--fs-key);font-weight:700;color:var(--tx2)}
   .lgv .s b{font-family:var(--mono);font-size:var(--fs-num);font-weight:600;line-height:1;letter-spacing:-.03em;color:var(--ink)}
   .lgv .s .ln{font-size:var(--fs-min);font-weight:700;color:var(--acctx)}
-  .lgplots{flex:1.15 1 0;min-height:150px;display:flex;flex-direction:column;gap:4px;position:relative;cursor:pointer}
+  .lgplots{flex:1 1 0;min-height:150px;display:flex;flex-direction:column;gap:4px;position:relative;cursor:pointer}
   .lgplots .plot.w{flex:none;height:clamp(40px,6.4vh,64px)}
   .lgplots .plot.s{flex:1 1 0;min-height:96px;border-radius:10px;overflow:hidden;background:#440154}
   .lghead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px rgba(255,255,255,.85);pointer-events:none}
-  .lgax{flex:1 1 0;min-height:190px;display:flex;flex-direction:column;gap:4px}
-  .lgax .axchart{flex:1 1 0;height:auto;--axpt:26px}
+  .lgax{flex:1.3 1 0;min-height:190px;display:flex;flex-direction:column;gap:4px}
+  .lgax .axchart{flex:1 1 0;height:auto;--axpt:26px;--axsh:clamp(36px,5.8vh,58px)}
+  .lgax .axhead .cap{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:var(--fs-min);line-height:1.2;color:var(--tx2);white-space:nowrap;cursor:help}
+  .lgax .axhead .cap+.chips{margin-left:0}
   .lgax .axcol{cursor:help}
   .lgmsg{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:12px;background:var(--g1);border:1px dashed var(--g4);padding:24px}
   .lgmsg>b{font-size:var(--fs-title);font-weight:700;color:var(--tx2)}

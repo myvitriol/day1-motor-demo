@@ -217,15 +217,17 @@ function logDrawSpec(){
 }
 /* 소리 5축 — 데모 화면의 그림과 같은 모양(.ax*) · 같은 자(axYz · axYm) · 같은 숫자(axNum · axZtx). 정지한 녹음 하나만 그린다:
    막대 = 쓸 수 있는 10초 단위들의 가운데값, 회색 띠 = 기준이 있던 범위, 점선 = 선, 막대 옆의 점 = 10초 단위마다의 값 */
+const LOG_SPARK_MIN=250;      /* 5축 칸이 이보다 낮으면 꺾은선 줄을 뺀다 */
 function logAxes(){
   const el=$("lgAx"), d=LOG.det&&LOG.det.data; if(!el||el.hidden||!d) return;
   const st=appliedState(), fOnly=st==="faults", src=axByKey(d.axes);
   const list=AXES.map(key=>Object.assign({key,valid:false},src[key]||{}));
   const zMode=list.some(a=>axHasZ(a)||fin(a.z)), y0=zMode?axYz(0):1;
   if(!el.dataset.ready){
-    el.innerHTML=`<div class="axhead"><b id="lgAxT"></b><span class="chips" id="lgAxC"></span></div>`+
+    el.innerHTML=`<div class="axhead"><b id="lgAxT"></b><span class="cap" id="lgAxCap"></span><span class="chips" id="lgAxC"></span></div>`+
       `<div class="axchart" id="lgAxCh" role="img"><div class="axplot"><div class="axarea"><span class="axzlab" id="lgAxZl"></span>`+
         AXES.map((k,i)=>`<div class="axcol" id="lgAxK${i}" data-k="${k}"></div>`).join("")+`</div></div>`+
+      `<div class="axspk">${AXES.map((k,i)=>`<div class="axsp" id="lgAxS${i}" data-k="${k}"></div>`).join("")}</div>`+
       `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" data-k="${k}" id="lgAxN${i}"></div>`).join("")}</div></div>`;
     el.dataset.ready="1";
   }
@@ -234,8 +236,10 @@ function logAxes(){
   const ch=$("lgAxCh"), zl=$("lgAxZl");
   setText(zl,zMode?L(fOnly?"axZeroF":"axZero"):""); zl.style.top=axPct(y0);
   ch.style.setProperty("--axg",(zMode?Math.max(24,Math.ceil(zl.offsetWidth+9)):6)+"px");
+  const eb=el.getBoundingClientRect(); el.classList.toggle("nosp",eb.height>=2&&eb.height<LOG_SPARK_MIN);
   const cb=$("lgAxK0").getBoundingClientRect(); if(cb.width<2||cb.height<2) return;
-  const CW0=cb.width, SH=cb.height, bw=clamp(CW0*0.3,14,44);
+  const CW0=cb.width, SH=cb.height, bw=clamp(CW0*0.3,14,44), spW=$("lgAxS0").getBoundingClientRect().width||CW0-18;
+  let nSp=0;
   const nU=Math.max(1,...list.map(a=>(a.dist||[]).length)), small=nU>15, rr=small?2.5:3.5, pg=clamp(0.16*SH/nU,1.5,small?3:4.5);
   const gp=Math.round(rr+7), sh=Math.round((gp+rr)/2), bc=CW0/2-sh, lx=bc+bw/2+gp, minF=3/SH;
   ch.style.setProperty("--axbw",bw.toFixed(1)+"px"); ch.style.setProperty("--axs",sh+"px");
@@ -294,7 +298,12 @@ function logAxes(){
     const what=key!=="loud"?L("axTip_"+key):axAbs(a)||st==="s0"?L("axTip_loudAbs"):L(fOnly?"axTip_loudF":"axTip_loud");
     const tip=L("axName_"+key)+" — "+what+(ok?"\n"+d.label+": "+axTipV(key,bv,a)+(zMode&&bz!=null?" ("+axZtx(bz)+"σ)":""):"");
     setAttr(col,"title",tip); setAttr($("lgAxN"+k),"title",tip);
+    /* 막대 아래의 꺾은선: 같은 단위들을 시간 순으로(데모 화면과 같은 그림 — axSpark). 쓸 수 없는 단위도 빈 점으로 남긴다 */
+    const sa=Object.assign({},a,{dots:use?dist.map((x,i)=>({v:fin(x)?+x:null,z:null,pass:!!use[i]})):[]}), so={zMode,fOnly,live:false,n:dist.length,w:spW}, es=$("lgAxS"+k);
+    setHtml(es,axSpark(sa,so)); setAttr(es,"title",axSparkTip(sa,so)); if(sa.dots.some(q=>q.v!=null)) nSp++;
     aria.push(L("axName_"+key)+" "+(ok?axFmt(key,bv,a):"–")+(out?" "+L("outTag"):""));
   });
   setAttr(ch,"aria-label",aria.join(", "));
+  const cap=$("lgAxCap"), on=nSp>0&&!el.classList.contains("nosp");
+  setHtml(cap,on?MK.axSpark+`<span>${esc(L("spCap"))}</span>`:""); setAttr(cap,"title",on?L("lgSpTip"):"");
 }

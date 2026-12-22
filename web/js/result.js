@@ -184,6 +184,7 @@ const MK={
   axBand:'<span class="mk" style="width:16px;height:11px;border-radius:3px;background:#e4e2e3"></span>',
   axLine:'<span class="mk" style="width:16px;height:1.5px;background:repeating-linear-gradient(90deg,#625f62 0 6px,transparent 6px 10px)"></span>',
   axStrip:'<svg class="mk" width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M5 2.5v11" stroke="#8a8789" stroke-width="1.6" stroke-linecap="round" opacity=".6"/><g fill="#8a8789" stroke="#fff" stroke-width="1"><circle cx="5" cy="3" r="2.6"/><circle cx="5" cy="8.4" r="2.6"/><circle cx="5" cy="13" r="2.6"/></g></svg>',
+  axSpark:'<svg class="mk" width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M2 8.5 7.5 4 12.5 7 18 2.5" fill="none" stroke="#8a8789" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><g fill="#8a8789" stroke="#fff" stroke-width="1"><circle cx="2.5" cy="8.5" r="2.3"/><circle cx="7.5" cy="4" r="2.3"/><circle cx="12.5" cy="7" r="2.3"/><circle cx="17.5" cy="2.8" r="2.3"/></g></svg>',
   axNow:'<span class="mk" style="width:16px;height:3px;border-radius:2px;background:#1f1d1e"></span>',
   axCtr:'<span class="mk" style="width:14px;height:0;border-top:2px solid #9e9b9d"></span>',
   axCmp:'<span class="mk" style="box-sizing:border-box;width:18px;height:9px;border-radius:5px;border:2px solid #625f62;background:#fff"></span>',
@@ -198,6 +199,7 @@ function axSkeleton(el){
     `<span class="axlab off" id="axL${i}"><span class="axz" id="axZ${i}"></span><span class="outtag" id="axO${i}" hidden></span></span></div>`;
   el.innerHTML=`<div class="axhead"><b id="axT"></b><span class="chips" id="axChips"></span></div>`+
     `<div class="axchart" id="axChart" role="img"><div class="axplot" id="axPlot"><div class="axarea"><span class="axzlab" id="axZl"></span>${AXES.map(col).join("")}</div></div>`+
+    `<div class="axspk" id="axSpk">${AXES.map((k,i)=>`<div class="axsp" id="axS${i}" data-k="${k}"></div>`).join("")}</div>`+
     `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" id="axN${i}" data-k="${k}"><b id="axNm${i}" style="grid-column:${i+1}"></b>`+
       `<span class="axf" id="axF${i}" style="grid-column:${i+1}"></span><span class="axv" id="axV${i}" style="grid-column:${i+1}"></span></div>`).join("")}</div></div>`+
     `<div class="axleg" id="axLeg"></div>`;
@@ -222,6 +224,56 @@ function axPile(ys,g,lo,hi){
     if(best==null) for(const q of P) for(const t of [q-g,q+g]) if(free(t)&&(best==null||Math.abs(t-y)<Math.abs(best-y))) best=t;
     if(best==null) best=y;
     P.push(best); return best; });
+}
+/* 막대 아래의 작은 꺾은선(축마다 하나): 10초 단위의 값을 시간 순으로 잇는다 — 왼쪽 = 첫 단위, 오른쪽 = 마지막 단위. 막대가 '가운데값
+   하나' 라면 이 선은 '듣는 동안 어떻게 움직였나' 다. 회색 띠 · 가운데 실선 · 점선은 위 막대의 것과 같은 값이다.
+   세로 자는 축마다 따로 잡는다(띠 · 점선 · 이 녹음의 단위들이 다 들어오게) — 위 막대의 자는 큰 값을 눌러 그리므로 움직임이 안 보인다.
+   체크를 통과하지 못한 단위는 빈 점 + 회색 점선으로 남긴다(보류가 왜 났는지가 여기서 보인다). 그런 단위는 자를 한 배까지만 넓히고
+   그 너머는 가장자리에 붙인다 — 쓸 수 있는 단위들의 움직임이 눌리지 않게.
+   a = axesView 의 한 축(dots:[{v,z,pass}]) · o = {zMode, fOnly, live, n(단위 수 — 듣는 동안은 다 찼을 때의 수), w(칸 폭 px)} */
+const AX_SPARK_MIN=360;      /* 5축 칸이 이보다 낮으면 꺾은선 줄을 뺀다(막대가 설 자리가 먼저다) */
+function axSparkVal(a,zMode){
+  const key=a.key, hz=axHasZ(a), c=hz||fin(a.center)?+a.center:null, sp=hz?+a.spread:null;
+  return zMode?(v,z)=>fin(z)?+z:hz&&fin(v)?(+v-c)/sp:null:v=>fin(v)?(key==="sharp"?axShare(v):+v):null;
+}
+function axSpark(a,o){
+  const key=a.key, hz=axHasZ(a), val=axSparkVal(a,o.zMode), dots=a.dots||[];
+  const pts=[]; dots.forEach((d,i)=>{ const y=val(d.v,d.z); if(y!=null) pts.push({i,y,ok:d.pass!==false}); });
+  const band=o.zMode&&hasBand(a)?[val(a.band[0]),val(a.band[1])]:null;
+  const edges=o.zMode&&hz&&!o.fOnly&&Array.isArray(a.edge)?a.edge.filter(fin).map(e=>val(e)):[];
+  const ctr=o.zMode?(hz||pts.length?0:null):(fin(a.center)?val(a.center):null);
+  const good=pts.filter(p=>p.ok), base=(good.length?good:pts).map(p=>p.y).concat(band||[],edges,ctr!=null?[ctr]:[]);
+  if(!base.length) return '<i class="t"></i>';      /* 아직 그릴 것이 없다: 옅은 바탕만 */
+  let lo=Math.min(...base), hi=Math.max(...base);
+  const m=key==="loud"&&!axAbs(a)?AX_METER_DELTA:AX_METER[key], minSpan=o.zMode?2:0.3*(m[1]-m[0]);
+  if(hi-lo<minSpan){ const mid=(hi+lo)/2; lo=mid-minSpan/2; hi=mid+minSpan/2; }
+  const far=hi-lo, lo0=lo, hi0=hi;
+  pts.forEach(p=>{ if(!p.ok){ lo=Math.min(lo,Math.max(p.y,lo0-far)); hi=Math.max(hi,Math.min(p.y,hi0+far)); } });
+  const pad=(hi-lo)*0.13; lo-=pad; hi+=pad;
+  const n=Math.max(o.n||1,dots.length,1), X=i=>n>1?6+88*i/(n-1):50, Y=y=>clamp((hi-y)/(hi-lo)*100,3,97), f=x=>x.toFixed(2);
+  const step=n>1?0.88*(o.w||70)/(n-1):99, size=step>=9?"":step>=5.5?" s":null;      /* 단위가 촘촘하면 점을 작게, 더 촘촘하면 선만(끝 점 하나) */
+  let h=band?"":'<i class="t"></i>';
+  if(band) h+=`<i class="b" style="top:${f(Y(band[1]))}%;bottom:${f(100-Y(band[0]))}%"></i>`;
+  if(ctr!=null&&ctr>lo&&ctr<hi) h+=`<i class="c" style="top:${f(Y(ctr))}%"></i>`;
+  edges.forEach(e=>{ h+=`<i class="e" style="top:${f(Y(e))}%"></i>`; });
+  if(pts.length>1){
+    h+='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">';
+    for(let j=1;j<pts.length;j++){ const p=pts[j-1], q=pts[j], solid=p.ok&&q.ok&&q.i===p.i+1;
+      h+=`<line class="${solid?"l":"l x"}" x1="${f(X(p.i))}" y1="${f(Y(p.y))}" x2="${f(X(q.i))}" y2="${f(Y(q.y))}"/>`; }
+    h+="</svg>";
+  }
+  pts.forEach((p,j)=>{ const last=j===pts.length-1, nw=!!o.live&&last&&p.i===dots.length-1;
+    if(size==null&&!last) return;
+    h+=`<i class="d${last?" end":size||""}${p.ok?"":" x"}${nw?" new":""}" style="left:${f(X(p.i))}%;top:${f(Y(p.y))}%"></i>`; });
+  return h;
+}
+/* 꺾은선에 마우스를 올리면: 단위마다의 값을 시간 순으로(z 로 그렸으면 σ, 아니면 잰 값). 체크를 통과하지 못한 단위는 괄호 속에 */
+function axSparkTip(a,o){
+  const key=a.key, val=axSparkVal(a,o.zMode), dots=a.dots||[];
+  const tx=d=>{ const y=val(d.v,d.z); if(y==null) return null; const t=o.zMode?axZtx(y)+"σ":axNum(key,d.v,a); return d.pass===false?"("+t+")":t; };
+  const vs=dots.map(tx).filter(t=>t!=null); if(!vs.length) return L("axName_"+key)+" — "+L("spTipNone");
+  const shown=vs.length>12?vs.slice(0,6).concat("…",vs.slice(-5)):vs;
+  return L("axName_"+key)+" — "+L("spTip")(vs.length)+"\n"+shown.join(" → ")+(o.zMode?"":" "+axUnit(key,a))+(dots.some(d=>d.pass===false)?"\n"+L("spTipX"):"");
 }
 /* 막대 끝 숫자의 자리(px, 칸의 위가 0). 막대 끝 바로 바깥에서 시작해 걸리는 것(점선 · 비교 표식 · 지금 1초 줄 · 막대) 너머로
    옮긴다. 10초 단위의 줄과 점은 둘 중 덜 움직이는 쪽으로 비켜 간다: 줄 끝 너머(위아래로 — 숫자의 높이가 값처럼 읽히므로 많이 움직이면
@@ -269,6 +321,7 @@ function renderAxes(st){
   axCss(ech,"--axg",(zMode?Math.max(24,Math.ceil($("axZl").offsetWidth+9)):6)+"px");
   /* 칸의 크기(px) — 최소 막대 높이 · 점의 자리 · 숫자의 자리에 쓴다 */
   const pb=el.getBoundingClientRect(); el.classList.toggle("tight",pb.height>=2&&pb.height<AX_TIGHT);
+  el.classList.toggle("nosp",pb.height>=2&&pb.height<AX_SPARK_MIN);
   let cb=$("axC0").getBoundingClientRect(); el.classList.toggle("narrow",cb.width>=2&&cb.width<AX_NARROW);
   cb=$("axC0").getBoundingClientRect();
   const sized=cb.width>=2&&cb.height>=2, CW=sized?cb.width:130, SH=sized?cb.height:130, bw=clamp(CW*0.3,14,44);
@@ -280,7 +333,8 @@ function renderAxes(st){
   const gp=Math.round(rr+7), sh=Math.round((gp+rr)/2), bc=CW/2-sh, lx=bc+bw/2+gp;
   axCss(ech,"--axbw",bw.toFixed(1)+"px"); axCss(ech,"--axs",sh+"px");
   const ps=getComputedStyle($("axPlot")), padT=parseFloat(ps.paddingTop)||0, padB=parseFloat(ps.paddingBottom)||0, LH=$("axL0").offsetHeight||22;
-  const minF=3/SH, aria=[]; let anyBand=false, anyEdge=false, nDot=0;
+  const minF=3/SH, aria=[]; let anyBand=false, anyEdge=false, nDot=0, nSp=0;
+  const spW=sized?($("axS0").getBoundingClientRect().width||CW-16):70;
   /* 그림 아래 둘째 줄 '(영어 feature 이름, 단위)' 는 한 줄에 둔다: 칸이 좁으면 글자를 조금 줄이고(11px 까지 — 글꼴마다 폭이 몇 % 씩 달라 여유를 둔다), 그래도 넘치면 단위를
      셋째 줄의 값 옆으로 옮긴다('(F0 wobble)' · '0.05 %') — 쉼표 뒤에서 접혀 단위만 따로 떨어지지 않게 */
   const fBase=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs-min"))||13, fMin=11;
@@ -355,6 +409,9 @@ function renderAxes(st){
     if(eds.length) tip.push(L("axTipLine")(eds.join(" · ")));
     if(zMode) tip.push(L("axTipSigma"));
     const tt=tip.join("\n"); setAttr($("axC"+k),"title",tt); setAttr($("axN"+k),"title",tt);
+    /* 막대 아래의 꺾은선: 같은 단위들을 시간 순으로 */
+    const so={zMode,fOnly,live:lv,n:a.n,w:spW}, es=$("axS"+k);
+    setHtml(es,axSpark(a,so)); setAttr(es,"title",axSparkTip(a,so)); if(a.dots.some(d=>d.v!=null)) nSp++;
     aria.push(L("axName_"+key)+" "+(ok?axFmt(key,bv,a):"–")+(zt?" "+zt:"")+(out?" "+L("outTag"):""));
   });
   setAttr($("axChart"),"aria-label",L("axHead")+": "+aria.join(", "));
@@ -364,15 +421,23 @@ function renderAxes(st){
   if(anyBand) it.push(li(MK.axBand,L("lgBand_"+st),L("lgBandTip")));
   if(anyEdge) it.push(li(MK.axLine,L("lgLine"),L("lgLineTip")));
   if(!zMode&&anyCtr) it.push(li(MK.axCtr,L(fOnly?"lgCtrF":"lgCtr"),L(fOnly?"lgCtrTipF":"lgCtrTip")));
-  if(nDot) it.push(li(MK.axStrip,L("lgWdot"),L("lgWdotTip")));
+  /* 10초 단위의 표식 둘(막대 옆 세로 줄의 점 · 막대 아래 꺾은선)은 한 항목으로 적는다. 한 줄에 들어가면 '· 시간 →' 까지 */
+  const sp=nSp>0&&!el.classList.contains("nosp"), iu=nDot||sp?it.push("")-1:-1;
+  const unit=long=>li((nDot?MK.axStrip:"")+(sp?MK.axSpark:""),L("lgWdot")+(sp&&long?" · "+L("lgSp"):""),[nDot?L("lgWdotTip"):"",sp?L("lgSpTip"):""].filter(Boolean).join("\n"));
   if(lv&&nw) it.push(li(MK.axNow,L("lgNow"),L("lgNowTip")));
   if(cmp) it.push(li(cmp.fault?MK.axCmpF:MK.axCmp,L("lgCmp")(cmp.label),L("lgCmpTip")));
-  setHtml($("axLeg"),it.join(""));
+  const leg=$("axLeg"), legHtml=long=>it.map((x,i)=>i===iu?unit(long):x).join("");
+  if(!sp) setHtml(leg,legHtml(false));
+  else{      /* 긴 판이 두 줄로 접히면 짧은 판 — 같은 항목 · 같은 폭이면 다시 재지 않는다(1초마다 불린다) */
+    const key=legHtml(true)+"|"+Math.round(pb.width)+"|"+el.className+"|"+(document.fonts?document.fonts.status:"");
+    if(AX_LEG.key!==key){ setHtml(leg,legHtml(true)); const a=leg.firstElementChild, b=leg.lastElementChild; AX_LEG={key,short:!!(a&&b&&b.offsetTop>a.offsetTop+4)}; }
+    setHtml(leg,legHtml(!AX_LEG.short));
+  }
   watchAxes();
 }
 /* 칸 크기가 바뀌면(창 크기 · 옆 카드의 줄 수) 다시 그린다 — 막대와 띠는 칸에 대한 비율(%)이라 그대로 따라오고, 점의 자리 · 숫자의
    자리 · 가장 작은 막대 높이만 px 로 다시 센다. */
-let AX_SIZE=null, AX_RO=null, AX_PEND=false, AX_CTX=null;
+let AX_SIZE=null, AX_RO=null, AX_PEND=false, AX_CTX=null, AX_LEG={key:"",short:false};
 function watchAxes(){
   if(AX_RO||typeof ResizeObserver==="undefined") return;
   AX_RO=new ResizeObserver(()=>{
