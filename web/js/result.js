@@ -44,7 +44,6 @@ function renderDemo(){
 
 /* ── 파형 카드 ─────────────────────────────────────────────── */
 /* 녹음 체크: 통과면 화면에 아무것도 두지 않는다(올리면 '녹음 체크 통과'). 실패 · 뺀 단위는 칩으로 — {chip, warn, tip} */
-const checkTx=c=>checkInfo(c).tip;      /* 풀어 쓴 한 줄(셋업 화면의 올리면 뜨는 글) */
 function checkInfo(c){
   if(!c) return {chip:"",tip:L("chkOk")};
   const n=c.counts&&typeof c.counts==="object"?c.counts:{}, bad=fin(c.n_win)&&fin(c.n_valid)?c.n_win-c.n_valid:0;

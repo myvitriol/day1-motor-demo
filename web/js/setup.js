@@ -139,9 +139,13 @@ function noiseSvg(n){
 }
 /* 방 소음에서 본 것 — 화면에는 키워드 칩 둘까지(체크 실패 → 모터와의 차이 → 저음 웅 → 삐 → 고음 조용 순), 문장은 칩과 그림의 tooltip.
    돌려주는 것: {chips: HTML, tip: 본 것 전부의 문장} */
+const NOISE_FAIL={silent:["flag_silent","fix_silent","hold_silent"],clip:["flag_clip","fix_clip","hold_clip"],
+                  short:["flag_short","nfix_short","nhold_short"],unsteady:["nflag_unsteady","nfix_unsteady","nhold_unsteady"]};
 function noiseLines(n){
   const out=[], p=(n.profile||[]).map(Number).filter(fin);       /* out = [순서, 칩 글자, 색, 문장, 아이콘] */
-  if(n.ok===false) out.push([0,L("chkFail"),"amber",L("nNotOk"),ICON.warn]);
+  /* 체크 실패 — 까닭 → 고치는 법(서버가 준 첫 flag). flag 를 모르면 예전처럼 '체크 실패' */
+  if(n.ok===false){ const k=NOISE_FAIL[(n.flags||[])[0]];
+    out.push(k?[0,L("failK")(L(k[0]),L(k[1])),"amber",L(k[2]),ICON.warn]:[0,L("chkFail"),"amber",L("nNotOk"),ICON.warn]); }
   const pk=(n.peaks||[]).filter(x=>x&&fin(x.hz));
   const low=pk.filter(x=>x.hz<300).sort((a,b)=>(b.db||0)-(a.db||0))[0];
   if(low) out.push([2,L("ncLow")(fmtHz(low.hz)),"brown",L("nLow")(fmtHz(low.hz))]);
@@ -177,12 +181,22 @@ function noiseCard(sp){
 /* 기준 · 견본에서 빠지는 녹음: 녹음 체크에 실패했거나, 적용할 때 엔진이 처리하지 못했다(used false · reason error) */
 const rowCheck=x=>x&&x.used===false&&x.reason==="error"&&!(x.check&&x.check.ok===false)?{ok:false,flags:["error"]}:x&&x.check;
 const badCheck=x=>{ const c=rowCheck(x); return !!(c&&c.ok===false); };
+/* 체크에 실패한 까닭 하나 — 'few'(쓸 수 있는 10초가 모자람)는 다른 까닭의 결과라 혼자일 때만 적는다(result.js checkInfo 와 같은 규칙) */
+const failFlag=x=>{ const fl=(rowCheck(x)||{}).flags||[], w=fl.find(f=>f!=="few")||fl[0]; return STR.ko["fix_"+w]!==undefined?w:"error"; };
+const failTx=x=>L("hold_"+failFlag(x));      /* 풀어 쓴 문장(까닭 + 고치는 법) — tooltip */
+/* 체크 실패 줄 — 까닭마다 한 줄: 녹음 이름 · 까닭 → 고치는 법. 왜 빠졌고 무엇을 고쳐 다시 녹음하면 되는지를 칩 바로 아래에서 읽는다 */
+function failLines(list,role){
+  const by=new Map();
+  for(const x of list) if(badCheck(x)){ const f=failFlag(x); by.set(f,(by.get(f)||[]).concat(x.label)); }
+  return [...by].map(([f,names])=>`<div class="rbox amber fail" title="${esc(joinTip(L("hold_"+f),L(role==="fault"?"fChkOut":"chkOut")))}">${ICON.warn}`+
+    `<span class="who">${esc(names.join(" · "))}</span><b>${esc(L("flag_"+f))}</b><span class="need">→ ${esc(L("fix_"+f))}</span></div>`).join("");
+}
 const dupTx=x=>L("dupTip")(x.dup_of&&x.dup_of!==true?labelOf(x.dup_of):"");
 function chipBtn(x,role,mark){
   const bad=badCheck(x), dup=role==="normal"&&!bad&&!!x.dup_of;
   const dot=`<span class="dn" style="background:${role==="fault"?"#c2570c":"#2f5d8a"}"></span>`;
   const tail=`<span class="memo">${esc(bad?L("chkFail"):role==="fault"&&x.memo?x.memo:L("sec")(nf(x.dur_s,0)))}</span>`;
-  const tip=bad?joinTip(checkTx(rowCheck(x)),L(role==="fault"?"fChkOut":"chkOut"),L("chipTip")):dup?dupTx(x)+" · "+L("chipTip"):L("chipTip");
+  const tip=bad?joinTip(failTx(x),L(role==="fault"?"fChkOut":"chkOut"),L("chipTip")):dup?dupTx(x)+" · "+L("chipTip"):L("chipTip");
   return `<button class="ubtn${mark?" mark":""}${bad?" bad":""}${SU.edit===x.id?" sel":""}" data-act="chip" data-id="${esc(x.id)}" aria-expanded="${SU.edit===x.id}" title="${esc(tip)}">${dot}${esc(x.label)}${tail}</button>`;
 }
 function editorHtml(x,role){
@@ -193,7 +207,7 @@ function editorHtml(x,role){
     `<button data-act="memoSave" ${dt}${SU.memo[x.id]?` class="unsaved" title="${esc(L("unsaved"))}"`:""}>${esc(L("save"))}</button>${play}${del}</div>`;
   const ok=fin(x.n_block_valid)?x.n_block_valid:x.n_block, bad=badCheck(x), dupL=x.dup_of&&x.dup_of!==true?labelOf(x.dup_of):"";
   const info=bad?L("chkFail"):x.dup_of?L("dupK")(dupL):L("edInfo")(nf(x.dur_s,0),x.n_win|0,ok|0);
-  const tip=bad?joinTip(checkTx(rowCheck(x)),L("chkOut")):x.dup_of?dupTx(x):L("edTip")(ok|0);
+  const tip=bad?joinTip(failTx(x),L("chkOut")):x.dup_of?dupTx(x):L("edTip")(ok|0);
   /* 같은 모터를 마이크를 다시 대고 한 번 더 — 마이크 입력일 때만 */
   const again=micOn()?`<button class="again" data-act="rec" data-role="normal" data-id="${id}" title="${esc(L("sameTip")(nf(TK().normal_s,0)))}"${whyAttr(why)}>${ICON.again}${esc(L("recSame"))}</button>`:"";
   return `<div class="editor"><b>${esc(x.label)}</b><span${bad?' class="warn"':""} title="${esc(tip)}">${esc(info)}</span>${play}${again}${del}</div>`;
@@ -232,7 +246,7 @@ function normalCard(sp){
   }
   const bad=list.filter(badCheck), ap=appl()||{}, st=dm.state||appliedState(), dirty=!!sp.dirty;
   const row=list.filter(x=>x.used!==false&&!x.dup_of&&fin(x.r)), far=st==="range"&&row.length>1?row.reduce((a,b)=>+b.r>+a.r?b:a):null;
-  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"normal",!dirty&&far&&x.id===far.id)).join("")}</div>`+
+  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"normal",!dirty&&far&&x.id===far.id)).join("")}</div>`+failLines(list,"normal")+
     `<div class="wrap6">${recBtn("normal",L("recOther")(s30),false,false,joinTip(L("recOtherTip"),L("fixMic")))}${importSel("normal")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"normal");
   if(st==="range"&&!dirty) inner+=spreadStrip(row);
@@ -260,7 +274,7 @@ function faultCard(sp){
       `<div class="wrap6" style="margin-top:auto">${recBtn("fault",L("recFault")(s30),false,false,L("leadFault"))}${importSel("fault")}</div>${srcLine()}`;
     return card(3,L("cFault"),badgeH(L("bNone"),"gray",L("fEmpty")),L("leadFault"),inner,"");
   }
-  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}</div><div class="wrap6">${recBtn("fault",L("recFault")(s30),false,false,L("leadFault"))}${importSel("fault")}</div>${srcLine()}`;
+  let inner=`<div class="wrap6">${list.map(x=>chipBtn(x,"fault",false)).join("")}</div>${failLines(list,"fault")}<div class="wrap6">${recBtn("fault",L("recFault")(s30),false,false,L("leadFault"))}${importSel("fault")}</div>${srcLine()}`;
   const ed=list.find(x=>x.id===SU.edit); if(ed) inner+=editorHtml(ed,"fault");
   const withS=list.filter(x=>fin(x.r)), st=appliedState(), bad=list.filter(badCheck);
   const foot=bad.length?L("fChkSome")(bad.length,bad.map(x=>x.label).join(" · ")):L("fixedSamples");
