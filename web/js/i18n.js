@@ -86,7 +86,7 @@ const STR={ko:{
   capWave:"점선 사이가 이 방의 소음 높이, 청록이 방금 들은 모터 소리다.", capWaveNoNoise:"청록이 방금 들은 모터 소리다.",
   capIdle:"아직 녹음이 없다. 모터를 돌려 놓고 가운데 단추를 누르면 그 순간부터 녹음한다.", waveEmpty:"아직 녹음이 없다",
   /* ── 소리 5축 ── */
-  axHead:"소리 5축", axName_wobble:"회전 흔들림", axName_tone:"튀는 음", axName_loud:"크기", axName_sharp:"고음 쏠림", axName_perc:"탁탁",
+  axHead:"소리 5축", axTimeT:"10초마다의 5축", axName_wobble:"회전 흔들림", axName_tone:"튀는 음", axName_loud:"크기", axName_sharp:"고음 쏠림", axName_perc:"탁탁",
   /* 이름 아래 괄호 속 영어 feature 이름(단위는 그림이 붙인다) · 마우스를 올리면 뜨는 풀이(axSub) */
   axFeat_wobble:"F0 wobble", axFeat_tone:"tone/floor", axFeat_loud:"ΔL_A", axFeat_loudAbs:"L_A", axFeat_sharp:"HF share", axFeat_perc:"percussive",
   axSub_wobble:"F0 wobble = 소리의 기본 주파수(F0)가 1초 안에서 제 선 둘레로 흔들리는 폭(robust 표준편차), F0 의 %. 약 1–7 Hz 로 오가는 느린 흔들림만 잡히고, 회전 속도를 직접 잰 값은 아니다",
@@ -373,7 +373,7 @@ const STR={ko:{
   capLive:(h,w)=>`The right edge is now. The first point comes after ${w} s, then one every ${h} s.`,
   capWave:"Between the dashed lines = room noise; green = the motor just heard.", capWaveNoNoise:"Green = the motor just heard.",
   capIdle:"No recording yet. Run the motor and press the centre button; recording starts at once.", waveEmpty:"no recording yet",
-  axHead:"Five axes", axName_wobble:"Wobble", axName_tone:"Tonal", axName_loud:"Level", axName_sharp:"Treble", axName_perc:"Clatter",
+  axHead:"Five axes", axTimeT:"Five axes every 10 s", axName_wobble:"Wobble", axName_tone:"Tonal", axName_loud:"Level", axName_sharp:"Treble", axName_perc:"Clatter",
   axFeat_wobble:"F0 wobble", axFeat_tone:"tone/floor", axFeat_loud:"ΔL_A", axFeat_loudAbs:"L_A", axFeat_sharp:"HF share", axFeat_perc:"percussive",
   axSub_wobble:"F0 wobble = spread (robust standard deviation) of the sound's fundamental (F0) around its own line within a second, in % of F0. Only slow swings of about 1–7 Hz are seen, and it is not a direct measurement of the shaft speed",
   axSub_tone:"tone/floor = the strongest lasting peak over the floor beside it (about ±10 % of its frequency), in dB. A ratio of equal widths: not a sound pressure level, and not the same number as TNR or PR, which use critical bands. 0 = no peak more than 6 dB above its floor lasted",

@@ -175,16 +175,16 @@
   .axhead .chips{margin-left:auto;display:inline-flex;min-width:0}
   .axhead .chips .chip{min-width:0;max-width:100%;font-size:var(--fs-min);height:26px}
   .axct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .axchart{display:flex;flex-direction:column;height:calc(292px + var(--axlh));min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px;--axlh:clamp(118px,17vh,156px)}
+  .axchart{display:flex;flex-direction:column;height:292px;min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px;--axlh:clamp(118px,17vh,156px)}
   .axplot{flex:1 1 0;min-height:0;padding:var(--axpt) 0 var(--axpb) var(--axg)}
   .axarea{position:relative;height:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   .axzlab{position:absolute;right:100%;margin-right:6px;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--tx2);white-space:nowrap}
   .axcol{position:relative;min-width:0;cursor:help}
-  .axcol[data-k="wobble"],.axn[data-k="wobble"],.axlnp [data-k="wobble"]{--axc:var(--ax-wobble)}
-  .axcol[data-k="tone"],.axn[data-k="tone"],.axlnp [data-k="tone"]{--axc:var(--ax-tone)}
-  .axcol[data-k="loud"],.axn[data-k="loud"],.axlnp [data-k="loud"]{--axc:var(--ax-loud)}
-  .axcol[data-k="sharp"],.axn[data-k="sharp"],.axlnp [data-k="sharp"]{--axc:var(--ax-sharp)}
-  .axcol[data-k="perc"],.axn[data-k="perc"],.axlnp [data-k="perc"]{--axc:var(--ax-perc)}
+  .axcol[data-k="wobble"],.axn[data-k="wobble"],.axlnp [data-k="wobble"],.axtleg [data-k="wobble"]{--axc:var(--ax-wobble)}
+  .axcol[data-k="tone"],.axn[data-k="tone"],.axlnp [data-k="tone"],.axtleg [data-k="tone"]{--axc:var(--ax-tone)}
+  .axcol[data-k="loud"],.axn[data-k="loud"],.axlnp [data-k="loud"],.axtleg [data-k="loud"]{--axc:var(--ax-loud)}
+  .axcol[data-k="sharp"],.axn[data-k="sharp"],.axlnp [data-k="sharp"],.axtleg [data-k="sharp"]{--axc:var(--ax-sharp)}
+  .axcol[data-k="perc"],.axn[data-k="perc"],.axlnp [data-k="perc"],.axtleg [data-k="perc"]{--axc:var(--ax-perc)}
   .axcol>i,.axcol>span{position:absolute}
   .axband{left:3%;right:3%;border-radius:6px;background:var(--g3)}
   .axzero{left:0;right:0;height:0;margin-top:-1px;border-top:1.5px solid var(--g6)}
@@ -223,7 +223,7 @@
   .axlab.early .axz{color:var(--tx2)}
   .outtag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--orgsolid);
           font-size:var(--fs-min);font-weight:700;line-height:1;color:#fff;white-space:nowrap}
-  /* 다섯 축의 꺾은선(이름 줄 아래, 한 그림): 가로 = 시간 · 세로 = σ. 색은 막대와 같다. 왼쪽 여백(--axg)에 세로 눈금 글자, 아래 줄에 초 */
+  /* 다섯 축의 꺾은선(한 그림): 가로 = 시간 · 세로 = σ. 색은 막대와 같다. 왼쪽 여백(--axg)에 세로 눈금 글자, 아래 줄에 초 */
   .axln{flex:none;height:var(--axlh);min-height:0;display:flex;flex-direction:column;margin-top:9px;padding:0 0 0 var(--axg)}
   .axlnp{position:relative;flex:1 1 0;min-height:0;border-radius:6px;background:#fbfafb;cursor:help}
   .axlnp>i{position:absolute;left:0;right:0;height:0}
@@ -245,12 +245,21 @@
   .axlnx>span.r{right:-9px;transform:none}
   /* 막대 칸이나 이름에 올리면 그 축의 선만 남기고 나머지를 옅게 — 겹친 다섯 선 가운데 하나를 골라 본다 */
   .axlnp [data-k]{transition:opacity .12s}
-  .axchart:has(.axcol[data-k="wobble"]:hover,.axn[data-k="wobble"]:hover) .axlnp [data-k]:not([data-k="wobble"]),
-  .axchart:has(.axcol[data-k="tone"]:hover,.axn[data-k="tone"]:hover) .axlnp [data-k]:not([data-k="tone"]),
-  .axchart:has(.axcol[data-k="loud"]:hover,.axn[data-k="loud"]:hover) .axlnp [data-k]:not([data-k="loud"]),
-  .axchart:has(.axcol[data-k="sharp"]:hover,.axn[data-k="sharp"]:hover) .axlnp [data-k]:not([data-k="sharp"]),
-  .axchart:has(.axcol[data-k="perc"]:hover,.axn[data-k="perc"]:hover) .axlnp [data-k]:not([data-k="perc"]){opacity:.13}
-  .axpanel.nosp .axln,.lgax.nosp .axln{display:none}
+  :is(.axchart,.mapbody):has(.axcol[data-k="wobble"]:hover,.axn[data-k="wobble"]:hover,.axtleg [data-k="wobble"]:hover) .axlnp [data-k]:not([data-k="wobble"]),
+  :is(.axchart,.mapbody):has(.axcol[data-k="tone"]:hover,.axn[data-k="tone"]:hover,.axtleg [data-k="tone"]:hover) .axlnp [data-k]:not([data-k="tone"]),
+  :is(.axchart,.mapbody):has(.axcol[data-k="loud"]:hover,.axn[data-k="loud"]:hover,.axtleg [data-k="loud"]:hover) .axlnp [data-k]:not([data-k="loud"]),
+  :is(.axchart,.mapbody):has(.axcol[data-k="sharp"]:hover,.axn[data-k="sharp"]:hover,.axtleg [data-k="sharp"]:hover) .axlnp [data-k]:not([data-k="sharp"]),
+  :is(.axchart,.mapbody):has(.axcol[data-k="perc"]:hover,.axn[data-k="perc"]:hover,.axtleg [data-k="perc"]:hover) .axlnp [data-k]:not([data-k="perc"]){opacity:.13}
+  .lgax.nosp .axln{display:none}
+  /* 10초마다의 5축: 5축 · 지도 아래, 카드 폭을 다 쓰는 한 줄(가로 = 시간 · 색 = 막대의 축). 칸이 낮으면 줄째로 뺀다 */
+  .axtime{grid-column:1/-1;display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0;--axg:36px;--axlh:clamp(118px,17vh,156px)}
+  .axtime .axln{margin-top:0}
+  .axthead{display:flex;align-items:baseline;gap:2px 16px;min-height:20px;font-size:var(--fs-key);line-height:1.3}
+  .axthead>b{font-weight:700;white-space:nowrap;cursor:help}
+  .axtleg{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 16px;font-size:var(--fs-min);font-weight:500;color:var(--tx2)}
+  .axtleg>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .axtleg i{flex:none;width:14px;height:3px;border-radius:2px;background:var(--axc)}
+  .mapbody.noln .axtime{display:none}
   /* 그림 아래 세 줄(이름 · (feature, 단위) · 값)은 칸끼리 같은 줄에 선다: 줄마다 grid 의 한 행(.axn 은 상자 없이 title 만 준다) */
   .axfoot{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;padding:5px 0 0 var(--axg)}
   .axn{display:contents;cursor:help}
@@ -272,7 +281,7 @@
   .axpanel.tight .axchart{--axpt:24px}
   .axpanel.tight .axlab.big .axz,:is(.axpanel,.lgax).narrow .axlab.big .axz{font-size:var(--fs-key)}
   :is(.axpanel,.lgax).narrow .axsw{display:none}
-  :is(.axpanel,.lgax).narrow .axn b>span{padding-bottom:1px;border-bottom:3px solid var(--axc)}      /* 색 표시 대신 이름 아래 색 줄 — 아래 꺾은선의 범례 */
+  :is(.axpanel,.lgax).narrow .axn b>span{padding-bottom:1px;border-bottom:3px solid var(--axc)}      /* 색 표시 대신 이름 아래 색 줄 — 꺾은선과 같은 색 */
   :is(.axpanel,.lgax).narrow .axn>*{padding:0 1px}
   :is(.axpanel,.lgax).narrow .axleg{column-gap:12px}
   /* 좁고 높은 칸(지도 옆): '밖' 표시를 숫자 아래로 — 숫자는 큰 글자 그대로, 칸 폭을 넘지 않는다. 그만큼 위아래 여백을 둔다 */
@@ -676,7 +685,7 @@
     .axpanel{flex:1 1 0;padding-top:6px;gap:4px}
     .axhead{min-height:26px}
     .axchart{flex:1 1 0;height:auto;min-height:96px}
-    .axln{flex:.62 1 0;height:auto}
+    .axtime .axln{height:clamp(96px,calc(27vh - 76px),210px)}
 
     .tools{gap:5px 8px}
     /* 탭 · 듣기 단추는 한 줄에 서게 작게(영어에서 듣기 단추가 둘째 줄로 내려가 스펙트로그램이 38px 줄던 것) */
@@ -704,15 +713,17 @@
     .cta{min-height:36px;padding:0 14px}
     /* 카드 몸통: 왼쪽 소리 5축(남는 폭 — 1280 → 약 410px · 1440 → 약 460px) · 오른쪽 소리의 지도(창 폭에 따라 1280 → 336px · 1440 → 384px).
        둘은 같은 높이 — 지도는 칸 안에 들어가는 가장 큰 460:380 상자(남는 높이는 위아래로 나눈다) */
-    .mapbody{flex:1 1 0;min-height:0;grid-template-columns:minmax(0,1fr) clamp(260px,calc(30vw - 48px),560px);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:12px 24px}
+    .mapbody{flex:1 1 0;min-height:0;grid-template-columns:minmax(0,1fr) clamp(260px,calc(30vw - 48px),560px);grid-template-rows:minmax(0,1fr) auto;align-items:stretch;gap:12px 24px}
+    .mapbody.noln{grid-template-rows:minmax(0,1fr)}      /* 둘 아래 한 줄 = 10초마다의 5축(꺾은선). 칸이 낮아 그 줄을 뺄 때는 둘이 높이를 다 쓴다 */
     #mapCard .axpanel{min-height:0}
     .mapcol{gap:8px}
     .mapslot{flex:1 1 auto;min-height:210px;container-type:size;align-items:center}
     .mapframe{width:min(100cqw,calc(100cqh * 460 / 380));max-width:none;margin:0}
     .lab.star{font-size:clamp(13px,min(2.83cqw,3.42cqh),15px)}
-    .pairs{flex-direction:column;align-items:stretch;gap:6px}      /* 쌍 단추 둘은 지도 칸 폭을 다 쓰며 위아래로 — 이름이 잘리지 않는다 */
-    .pairs.keep{min-height:74px}
-    .pbtn{min-height:34px;padding:0 12px;gap:6px;min-width:0}
+    .pairs{gap:6px}      /* 쌍 단추 둘은 한 줄에 나란히(지도가 설 높이를 남긴다) — 이름이 길어 안 들어가면 둘째 줄로 내려간다 */
+    .pairs.keep{min-height:34px}
+    .pbtn{min-height:34px;padding:0 10px;gap:6px}
+    .pairs>.pbtn{flex:1 1 0;min-width:max-content;justify-content:center}
     .lvls{padding:2px}
     .lvls button{min-height:26px;padding:0 12px}
     .vstrip .lvls button{min-height:calc(var(--vs-chiph) + 2px)}
@@ -924,6 +935,10 @@
         <div class="mapslot"><div class="mapframe" id="mapFrame"><svg id="mapSvg" viewBox="0 0 460 380" role="img"></svg><div class="maplabs" id="mapLabs"></div></div></div>
         <div class="mlegend" id="mapLegend"></div>
         <div class="pairs" id="pairBtns" hidden></div>
+      </div>
+      <div class="axtime" id="axTime">
+        <div class="axthead"><b id="axTmT"></b><span class="axtleg" id="axTmLg"></span></div>
+        <div class="axln" id="axLn"><div class="axlnp" id="axLnP"></div><div class="axlnx" id="axLnX"></div></div>
       </div>
     </div>
   </section>

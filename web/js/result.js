@@ -201,7 +201,7 @@ function axSkeleton(el){
     `<div class="axchart" id="axChart" role="img"><div class="axplot" id="axPlot"><div class="axarea"><span class="axzlab" id="axZl"></span>${AXES.map(col).join("")}</div></div>`+
     `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" id="axN${i}" data-k="${k}"><b id="axNm${i}" style="grid-column:${i+1}"></b>`+
       `<span class="axf" id="axF${i}" style="grid-column:${i+1}"></span><span class="axv" id="axV${i}" style="grid-column:${i+1}"></span></div>`).join("")}</div>`+
-    `<div class="axln" id="axLn"><div class="axlnp" id="axLnP"></div><div class="axlnx" id="axLnX"></div></div></div>`+
+    `</div>`+
     `<div class="axleg" id="axLeg"></div>`;
   el.dataset.ready="1";
 }
@@ -225,7 +225,7 @@ function axPile(ys,g,lo,hi){
     if(best==null) best=y;
     P.push(best); return best; });
 }
-/* 다섯 축의 꺾은선(이름 줄 아래, 한 그림에 겹친다): 10초 단위마다의 값을 시간 순으로 잇는다 — 막대가 '가운데값 하나' 라면 이 선은
+/* 다섯 축의 꺾은선(데모 화면 = 5축 · 지도 아래의 한 줄, 기록 화면 = 막대 오른쪽. 한 그림에 겹친다): 10초 단위마다의 값을 시간 순으로 잇는다 — 막대가 '가운데값 하나' 라면 이 선은
    '듣는 동안 어떻게 움직였나' 다. 색은 위 막대와 같다(이름 줄이 범례).
    · 가로 = 시간. 단위 하나를 그 10초가 찬 순간에 둔다('10초마다의 점수' 띠와 같은 초) — 첫 단위가 왼쪽 끝(10초), 녹음의 끝이 오른쪽 끝.
    · 세로 = σ(기준의 가운데에서 벗어난 정도). 다섯 축이 한 자를 같이 쓴다. 고르게 나눈 자이고(누르지 않는다) 범위는 이 녹음의 단위들이
@@ -235,7 +235,8 @@ function axPile(ys,g,lo,hi){
    · 체크를 통과하지 못한 단위는 빈 점 + 점선으로 남긴다(보류가 왜 났는지가 여기서 보인다). 그런 단위는 자를 한 배까지만 넓히고 그 너머는
      가장자리에 붙인다 — 쓸 수 있는 단위들의 움직임이 눌리지 않게. 쓸 수 있는 단위가 하나도 없으면 있는 그대로 다 담는다.
    list = axesView 의 축들(dots:[{v,z,pass}]) · o = {zMode, win, hop, dur(초), t:i=>단위 i 가 시작하는 초} */
-const AX_LINE_MIN=380;      /* 5축 칸이 이보다 낮으면 꺾은선을 뺀다(막대가 설 자리가 먼저다) */
+const AX_LINE_MIN=470;      /* 5축 · 지도 칸(둘 + 그 아래 꺾은선 줄)이 이보다 낮으면 꺾은선 줄을 뺀다 — 막대와 지도가 설 자리가 먼저다 */
+const AX_FIXED=typeof matchMedia==="function"?matchMedia("(min-width:1180px) and (min-height:560px)"):null;      /* 높이가 정해진(스크롤 없는) 배치 */
 const axNice=x=>{ const p=Math.pow(10,Math.floor(Math.log10(x))), m=x/p; return (m<=1?1:m<=2?2:m<=5?5:10)*p; };
 const axTickTx=v=>v===0?"0":(v>0?"+":"\u2212")+String(Math.abs(+v.toFixed(2)))+"σ";
 function axLineModel(list,o){
@@ -358,9 +359,10 @@ function renderAxes(st){
   if(AX_HIT&&!lnO.hit) spanOver(null);
   AX_HIT=!!lnO.hit;
   /* 칸의 크기(px) — 최소 막대 높이 · 점의 자리 · 숫자의 자리에 쓴다 */
+  const mb=el.parentElement, mbH=mb.getBoundingClientRect().height;
+  if(mbH>=2) mb.classList.toggle("noln",!!(AX_FIXED&&AX_FIXED.matches)&&mbH<AX_LINE_MIN);      /* 스크롤 배치에서는 줄이 늘 선다 */
+  const lnOn=!mb.classList.contains("noln");
   const pb=el.getBoundingClientRect(); el.classList.toggle("tight",pb.height>=2&&pb.height<AX_TIGHT);
-  el.classList.toggle("nosp",pb.height>=2&&pb.height<AX_LINE_MIN);
-  const lnOn=!el.classList.contains("nosp");
   /* 왼쪽 여백 = 가운데 실선 이름('기준')과 꺾은선 세로 눈금 글자('+10σ') 가운데 넓은 것만큼 — 눈금만 있을 때는 글자가 없어 거의 0 */
   const y0=zMode?axYz(0):1, ech=$("axChart");
   setText($("axZl"),zeroTx); axCss($("axZl"),"top",axPct(y0));
@@ -368,7 +370,7 @@ function renderAxes(st){
   if(zMode&&lnOn&&LM.ticks.length){ const g=AX_CTX||(AX_CTX=document.createElement("canvas").getContext("2d")), cs=getComputedStyle($("axZl"));
     g.font=`${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
     gut=Math.max(gut,Math.ceil(Math.max(...LM.ticks.concat(-88).map(t=>g.measureText(axTickTx(t)).width))+9)); }      /* 두 자리 눈금('−30σ')까지는 처음부터 잡아 둔다 — 듣는 동안 범위가 넓어져도 막대가 옆으로 밀리지 않는다 */
-  axCss(ech,"--axg",gut+"px");
+  axCss(ech,"--axg",gut+"px"); axCss($("axTime"),"--axg",gut+"px");      /* 막대와 아래 꺾은선의 왼쪽 끝을 맞춘다 */
   let cb=$("axC0").getBoundingClientRect(); el.classList.toggle("narrow",cb.width>=2&&cb.width<AX_NARROW);
   cb=$("axC0").getBoundingClientRect();
   const sized=cb.width>=2&&cb.height>=2, CW=sized?cb.width:130, SH=sized?cb.height:130, bw=clamp(CW*0.3,14,44);
@@ -458,18 +460,18 @@ function renderAxes(st){
     aria.push(L("axName_"+key)+" "+(ok?axFmt(key,bv,a):"–")+(zt?" "+zt:"")+(out?" "+L("outTag"):""));
   });
   setAttr($("axChart"),"aria-label",L("axHead")+": "+aria.join(", "));
-  /* 이름 줄 아래의 꺾은선: 같은 단위들을 시간 순으로, 다섯 축을 한 그림에 */
+  /* 5축 · 지도 아래 줄의 꺾은선: 같은 단위들을 시간 순으로, 다섯 축을 한 그림에 */
   const lp=$("axLnP"), lin=lnOn?lp.getBoundingClientRect():null, lnH=lin&&lin.height>=2?axLineHtml(LM,Object.assign({w:lin.width-18,h:lin.height},lnO)):{plot:"",x:""};
   setHtml(lp,lnH.plot); setHtml($("axLnX"),lnH.x); setAttr(lp,"title",L(zMode?"lnTip":"lnTipM"));
+  setText($("axTmT"),L("axTimeT")); setAttr($("axTmT"),"title",L(zMode?"lnTip":"lnTipM"));
+  setHtml($("axTmLg"),AXES.map(k=>`<span data-k="${k}"><i></i>${esc(L("axName_"+k))}</span>`).join(""));
   /* 범례 한 줄: 표식 + 한두 낱말. 설명은 마우스를 올리면 */
   const li=(mk,tx,tip)=>`<span title="${esc(tip)}">${mk}<span>${esc(tx)}</span></span>`, it=[];
   if(any) it.push(lv&&!nw?li(MK.axBarE,L("lgNow"),L("lgBarTip")):li(MK.axBar,L(v?"lgBarMix":"lgBar"),L("lgBarTip")));      /* 첫 10초가 차기 전: 막대 = 지금 1초 */
   if(anyBand) it.push(li(MK.axBand,L("lgBand_"+st),L("lgBandTip")));
   if(anyEdge) it.push(li(MK.axLine,L("lgLine"),L("lgLineTip")));
   if(!zMode&&anyCtr) it.push(li(MK.axCtr,L(fOnly?"lgCtrF":"lgCtr"),L(fOnly?"lgCtrTipF":"lgCtrTip")));
-  /* 10초 단위의 표식 둘(막대 옆 세로 줄의 점 · 아래 꺾은선)은 한 항목으로 적는다 */
-  const sp=LM.n>0&&lnOn;
-  if(nDot||sp) it.push(li((nDot?MK.axStrip:"")+(sp?MK.axLines:""),L("lgWdot"),[nDot?L("lgWdotTip"):"",sp?L("lgSpTip"):""].filter(Boolean).join("\n")));
+  if(nDot) it.push(li(MK.axStrip,L("lgWdot"),L("lgWdotTip")));      /* 아래 꺾은선 줄은 제 머리줄에 이름과 색을 적는다 */
   if(lv&&nw) it.push(li(MK.axNow,L("lgNow"),L("lgNowTip")));
   if(cmp) it.push(li(cmp.fault?MK.axCmpF:MK.axCmp,L("lgCmp")(cmp.label),L("lgCmpTip")));
   setHtml($("axLeg"),it.join(""));
