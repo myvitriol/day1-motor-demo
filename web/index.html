@@ -175,16 +175,16 @@
   .axhead .chips{margin-left:auto;display:inline-flex;min-width:0}
   .axhead .chips .chip{min-width:0;max-width:100%;font-size:var(--fs-min);height:26px}
   .axct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .axchart{display:flex;flex-direction:column;height:calc(234px + var(--axsh));min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px;--axsh:clamp(44px,8vh,84px)}
+  .axchart{display:flex;flex-direction:column;height:calc(292px + var(--axlh));min-height:0;--axg:36px;--axpt:30px;--axpb:6px;--axbw:clamp(14px,30%,44px);--axs:0px;--axlh:clamp(118px,17vh,156px)}
   .axplot{flex:1 1 0;min-height:0;padding:var(--axpt) 0 var(--axpb) var(--axg)}
   .axarea{position:relative;height:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
   .axzlab{position:absolute;right:100%;margin-right:6px;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--tx2);white-space:nowrap}
   .axcol{position:relative;min-width:0;cursor:help}
-  .axcol[data-k="wobble"],.axn[data-k="wobble"],.axsp[data-k="wobble"]{--axc:var(--ax-wobble)}
-  .axcol[data-k="tone"],.axn[data-k="tone"],.axsp[data-k="tone"]{--axc:var(--ax-tone)}
-  .axcol[data-k="loud"],.axn[data-k="loud"],.axsp[data-k="loud"]{--axc:var(--ax-loud)}
-  .axcol[data-k="sharp"],.axn[data-k="sharp"],.axsp[data-k="sharp"]{--axc:var(--ax-sharp)}
-  .axcol[data-k="perc"],.axn[data-k="perc"],.axsp[data-k="perc"]{--axc:var(--ax-perc)}
+  .axcol[data-k="wobble"],.axn[data-k="wobble"],.axlnp [data-k="wobble"]{--axc:var(--ax-wobble)}
+  .axcol[data-k="tone"],.axn[data-k="tone"],.axlnp [data-k="tone"]{--axc:var(--ax-tone)}
+  .axcol[data-k="loud"],.axn[data-k="loud"],.axlnp [data-k="loud"]{--axc:var(--ax-loud)}
+  .axcol[data-k="sharp"],.axn[data-k="sharp"],.axlnp [data-k="sharp"]{--axc:var(--ax-sharp)}
+  .axcol[data-k="perc"],.axn[data-k="perc"],.axlnp [data-k="perc"]{--axc:var(--ax-perc)}
   .axcol>i,.axcol>span{position:absolute}
   .axband{left:3%;right:3%;border-radius:6px;background:var(--g3)}
   .axzero{left:0;right:0;height:0;margin-top:-1px;border-top:1.5px solid var(--g6)}
@@ -223,24 +223,34 @@
   .axlab.early .axz{color:var(--tx2)}
   .outtag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--orgsolid);
           font-size:var(--fs-min);font-weight:700;line-height:1;color:#fff;white-space:nowrap}
-  /* 막대 아래의 꺾은선 줄(칸마다 하나): 10초 단위의 값을 시간 순으로 — 띠 · 가운데 줄 · 점선은 위 막대와 같은 값, 세로 자는 축마다 따로 */
-  .axspk{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:var(--axsh);margin-top:4px;padding:0 0 0 var(--axg)}
-  .axsp{position:relative;min-width:0;margin:0 9px;cursor:help}
-  .axsp>i{position:absolute}
-  .axsp>.b{left:0;right:0;border-radius:5px;background:var(--g3)}
-  .axsp>.c{left:0;right:0;height:0;margin-top:-.5px;border-top:1px solid var(--g5)}
-  .axsp>.e{left:0;right:0;height:1px;margin-top:-.5px;background:repeating-linear-gradient(90deg,var(--g6) 0 5px,transparent 5px 9px)}      /* 위 막대의 점선보다 옅게 — 선이 먼저 보이게 */
-  .axsp>.t{left:0;right:0;top:0;bottom:0;border-radius:6px;background:var(--g1)}      /* 띠가 없을 때(기준 없음 · 아직 단위 없음): 옅은 바탕 */
-  .axsp>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
-  .axsp .l{stroke:var(--axc);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
-  .axsp .l.x{stroke:var(--g6);stroke-width:1.5;stroke-dasharray:3 3}
-  .axsp>.d{width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--axc);box-shadow:0 0 0 1.25px var(--card)}
-  .axsp>.d.s{width:4px;height:4px;margin:-2px 0 0 -2px;box-shadow:none}      /* 단위가 촘촘할 때: 선 위의 작은 마디 */
-  .axsp>.d.end{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;box-shadow:0 0 0 1.5px var(--card)}      /* 마지막 단위 */
-  .axsp>.d.x{background:var(--card);box-shadow:0 0 0 1.5px var(--g6)}      /* 쓸 수 없는 단위: 빈 점 */
-  .axsp>.d.s.x{box-shadow:0 0 0 1.25px var(--g6)}
-  .axsp>.d.new{z-index:1;box-shadow:0 0 0 1.5px var(--card),0 0 0 3px var(--ink);animation:axin .3s ease-out}      /* 듣는 동안 가장 새 단위 */
-  .axpanel.nosp .axspk,.lgax.nosp .axspk{display:none}
+  /* 다섯 축의 꺾은선(이름 줄 아래, 한 그림): 가로 = 시간 · 세로 = σ. 색은 막대와 같다. 왼쪽 여백(--axg)에 세로 눈금 글자, 아래 줄에 초 */
+  .axln{flex:none;height:var(--axlh);min-height:0;display:flex;flex-direction:column;margin-top:9px;padding:0 0 0 var(--axg)}
+  .axlnp{position:relative;flex:1 1 0;min-height:0;border-radius:6px;background:#fbfafb;cursor:help}
+  .axlnp>i{position:absolute;left:0;right:0;height:0}
+  .axlnp>.g{border-top:1px solid var(--hair)}
+  .axlnp>.z{margin-top:-1px;border-top:1.5px solid var(--g6)}
+  .axlnp>.in{position:absolute;left:9px;right:9px;top:0;bottom:0}
+  .axlnp svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+  .axlnp .l{fill:none;stroke:var(--axc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+  .axlnp .l.x{stroke-width:1.5;stroke-dasharray:2 4;opacity:.8}      /* 쓸 수 없는 단위 · 빠진 단위를 건너는 곳 */
+  .axlnp .d{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--axc);box-shadow:0 0 0 1.5px var(--card)}
+  .axlnp .d.s{width:5px;height:5px;margin:-2.5px 0 0 -2.5px;box-shadow:0 0 0 1px var(--card)}      /* 단위가 촘촘할 때 */
+  .axlnp .d.x{background:var(--card);box-shadow:inset 0 0 0 1.5px var(--axc),0 0 0 1px var(--card)}      /* 쓸 수 없는 단위: 빈 점 */
+  .axlnp .d.new{animation:axin .3s ease-out}      /* 듣는 동안 가장 새 단위 */
+  .axlnp .h{position:absolute;top:0;bottom:0;border-radius:4px}
+  .axlnp .h:hover{background:rgba(31,29,30,.06)}
+  .axlnp .xt{position:absolute;top:100%;width:0;height:4px;border-left:1px solid #b9b6b8}
+  .axlnx{position:relative;flex:none;height:14px;margin:5px 9px 0}
+  .axlnx>span{position:absolute;top:0;transform:translateX(-50%);font-size:11px;line-height:1.2;color:var(--tx2);white-space:nowrap}
+  .axlnx>span.r{right:-9px;transform:none}
+  /* 막대 칸이나 이름에 올리면 그 축의 선만 남기고 나머지를 옅게 — 겹친 다섯 선 가운데 하나를 골라 본다 */
+  .axlnp [data-k]{transition:opacity .12s}
+  .axchart:has(.axcol[data-k="wobble"]:hover,.axn[data-k="wobble"]:hover) .axlnp [data-k]:not([data-k="wobble"]),
+  .axchart:has(.axcol[data-k="tone"]:hover,.axn[data-k="tone"]:hover) .axlnp [data-k]:not([data-k="tone"]),
+  .axchart:has(.axcol[data-k="loud"]:hover,.axn[data-k="loud"]:hover) .axlnp [data-k]:not([data-k="loud"]),
+  .axchart:has(.axcol[data-k="sharp"]:hover,.axn[data-k="sharp"]:hover) .axlnp [data-k]:not([data-k="sharp"]),
+  .axchart:has(.axcol[data-k="perc"]:hover,.axn[data-k="perc"]:hover) .axlnp [data-k]:not([data-k="perc"]){opacity:.13}
+  .axpanel.nosp .axln,.lgax.nosp .axln{display:none}
   /* 그림 아래 세 줄(이름 · (feature, 단위) · 값)은 칸끼리 같은 줄에 선다: 줄마다 grid 의 한 행(.axn 은 상자 없이 title 만 준다) */
   .axfoot{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;padding:5px 0 0 var(--axg)}
   .axn{display:contents;cursor:help}
@@ -260,16 +270,17 @@
   /* 낮은 칸 · 좁은 칸(result.js 가 칸 크기를 재서 붙인다): 범례를 빼고 숫자를 한 단계 작게 */
   .axpanel.tight .axleg{display:none}
   .axpanel.tight .axchart{--axpt:24px}
-  .axpanel.tight .axlab.big .axz,.axpanel.narrow .axlab.big .axz{font-size:var(--fs-key)}
-  .axpanel.narrow .axsw{display:none}
-  .axpanel.narrow .axn>*{padding:0 1px}
-  .axpanel.narrow .axleg{column-gap:12px}
+  .axpanel.tight .axlab.big .axz,:is(.axpanel,.lgax).narrow .axlab.big .axz{font-size:var(--fs-key)}
+  :is(.axpanel,.lgax).narrow .axsw{display:none}
+  :is(.axpanel,.lgax).narrow .axn b>span{padding-bottom:1px;border-bottom:3px solid var(--axc)}      /* 색 표시 대신 이름 아래 색 줄 — 아래 꺾은선의 범례 */
+  :is(.axpanel,.lgax).narrow .axn>*{padding:0 1px}
+  :is(.axpanel,.lgax).narrow .axleg{column-gap:12px}
   /* 좁고 높은 칸(지도 옆): '밖' 표시를 숫자 아래로 — 숫자는 큰 글자 그대로, 칸 폭을 넘지 않는다. 그만큼 위아래 여백을 둔다 */
-  .axpanel.narrow:not(.tight) .axchart{--axpt:44px;--axpb:12px}
-  .axpanel.narrow:not(.tight) .axlab.o{flex-direction:column;gap:2px}
-  .axpanel.narrow:not(.tight) .axlab.o .axz{font-size:var(--fs-title)}
-  .axpanel.narrow:not(.tight) .axlab.o .outtag{height:18px}
-  @media (prefers-reduced-motion:reduce){ .axbar,.axnow,.axcmp,.axlab{transition:none} .axdot,.axsp>.d.new{animation:none} }
+  :is(.axpanel,.lgax).narrow:not(.tight) .axchart{--axpt:44px;--axpb:12px}
+  :is(.axpanel,.lgax).narrow:not(.tight) .axlab.o{flex-direction:column;gap:2px}
+  :is(.axpanel,.lgax).narrow:not(.tight) .axlab.o .axz{font-size:var(--fs-title)}
+  :is(.axpanel,.lgax).narrow:not(.tight) .axlab.o .outtag{height:18px}
+  @media (prefers-reduced-motion:reduce){ .axbar,.axnow,.axcmp,.axlab{transition:none} .axdot,.axlnp .d.new{animation:none} .axlnp [data-k]{transition:none} }
   .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-min);
         font-weight:700;white-space:nowrap;background:var(--g2);color:var(--tx)}
   .chip.live{background:var(--blusoft);color:var(--blutx)}
@@ -665,6 +676,7 @@
     .axpanel{flex:1 1 0;padding-top:6px;gap:4px}
     .axhead{min-height:26px}
     .axchart{flex:1 1 0;height:auto;min-height:96px}
+    .axln{flex:.62 1 0;height:auto}
 
     .tools{gap:5px 8px}
     /* 탭 · 듣기 단추는 한 줄에 서게 작게(영어에서 듣기 단추가 둘째 줄로 내려가 스펙트로그램이 38px 줄던 것) */
@@ -833,10 +845,12 @@
   .lgplots .plot.s{flex:1 1 0;min-height:96px;border-radius:10px;overflow:hidden;background:#440154}
   .lghead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);box-shadow:0 0 0 1px rgba(255,255,255,.85);pointer-events:none}
   .lgax{flex:1.3 1 0;min-height:190px;display:flex;flex-direction:column;gap:4px}
-  .lgax .axchart{flex:1 1 0;height:auto;--axpt:26px;--axsh:clamp(36px,5.8vh,58px)}
-  .lgax .axhead .cap{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:var(--fs-min);line-height:1.2;color:var(--tx2);white-space:nowrap;cursor:help}
-  .lgax .axhead .cap+.chips{margin-left:0}
+  .lgax .axchart{flex:1 1 0;height:auto;flex-direction:row;gap:28px;--axpt:26px}      /* 넓고 낮은 칸: 막대(왼쪽) · 꺾은선(오른쪽)을 나란히 */
+  .lgbars{flex:1.15 1 0;min-width:calc(370px + var(--axg,39px));min-height:0;display:flex;flex-direction:column}      /* 막대 칸 하나가 74px 아래로 내려가지 않게(이름이 잘린다) */
+  .lgax .axln{flex:1 1 0;min-width:0;height:auto;margin-top:0;padding-top:10px}
   .lgax .axcol{cursor:help}
+  .lgax .axhead .axleg{flex:none;margin-left:4px}
+  .lgax.nosp .lgbars{min-width:0}
   .lgmsg{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:12px;background:var(--g1);border:1px dashed var(--g4);padding:24px}
   .lgmsg>b{font-size:var(--fs-title);font-weight:700;color:var(--tx2)}
   .lgmsg>span{font-size:var(--fs-body);color:var(--tx2)}

@@ -217,44 +217,55 @@ function logDrawSpec(){
 }
 /* 소리 5축 — 데모 화면의 그림과 같은 모양(.ax*) · 같은 자(axYz · axYm) · 같은 숫자(axNum · axZtx). 정지한 녹음 하나만 그린다:
    막대 = 쓸 수 있는 10초 단위들의 가운데값, 회색 띠 = 기준이 있던 범위, 점선 = 선, 막대 옆의 점 = 10초 단위마다의 값 */
-const LOG_SPARK_MIN=250;      /* 5축 칸이 이보다 낮으면 꺾은선 줄을 뺀다 */
+const LOG_LINE_MIN=[150,200];      /* 꺾은선 칸의 폭 · 5축 그림의 높이(px)가 이보다 작으면 꺾은선을 뺀다 */
 function logAxes(){
   const el=$("lgAx"), d=LOG.det&&LOG.det.data; if(!el||el.hidden||!d) return;
   const st=appliedState(), fOnly=st==="faults", src=axByKey(d.axes);
   const list=AXES.map(key=>Object.assign({key,valid:false},src[key]||{}));
   const zMode=list.some(a=>axHasZ(a)||fin(a.z)), y0=zMode?axYz(0):1;
   if(!el.dataset.ready){
-    el.innerHTML=`<div class="axhead"><b id="lgAxT"></b><span class="cap" id="lgAxCap"></span><span class="chips" id="lgAxC"></span></div>`+
-      `<div class="axchart" id="lgAxCh" role="img"><div class="axplot"><div class="axarea"><span class="axzlab" id="lgAxZl"></span>`+
+    el.innerHTML=`<div class="axhead"><b id="lgAxT"></b><span class="axleg" id="lgAxLg"></span><span class="chips" id="lgAxC"></span></div>`+
+      `<div class="axchart" id="lgAxCh" role="img"><div class="lgbars"><div class="axplot"><div class="axarea"><span class="axzlab" id="lgAxZl"></span>`+
         AXES.map((k,i)=>`<div class="axcol" id="lgAxK${i}" data-k="${k}"></div>`).join("")+`</div></div>`+
-      `<div class="axspk">${AXES.map((k,i)=>`<div class="axsp" id="lgAxS${i}" data-k="${k}"></div>`).join("")}</div>`+
-      `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" data-k="${k}" id="lgAxN${i}"></div>`).join("")}</div></div>`;
+      `<div class="axfoot">${AXES.map((k,i)=>`<div class="axn" data-k="${k}" id="lgAxN${i}"></div>`).join("")}</div></div>`+
+      `<div class="axln"><div class="axlnp" id="lgAxLnP"></div><div class="axlnx" id="lgAxLnX"></div></div></div>`;
     el.dataset.ready="1";
   }
   setText($("lgAxT"),L("axHead"));
   setHtml($("lgAxC"),!zMode&&!isRefState(st)?`<span class="chip">${esc(L(st==="s0"||!list.some(a=>fin(a.center))?"axNoRef":fOnly?"axFewF":"axFew"))}</span>`:"");
-  const ch=$("lgAxCh"), zl=$("lgAxZl");
-  setText(zl,zMode?L(fOnly?"axZeroF":"axZero"):""); zl.style.top=axPct(y0);
-  ch.style.setProperty("--axg",(zMode?Math.max(24,Math.ceil(zl.offsetWidth+9)):6)+"px");
-  const eb=el.getBoundingClientRect(); el.classList.toggle("nosp",eb.height>=2&&eb.height<LOG_SPARK_MIN);
-  const cb=$("lgAxK0").getBoundingClientRect(); if(cb.width<2||cb.height<2) return;
-  const CW0=cb.width, SH=cb.height, bw=clamp(CW0*0.3,14,44), spW=$("lgAxS0").getBoundingClientRect().width||CW0-18;
-  let nSp=0;
+  /* 쓸 수 없는 10초 단위의 점은 그리지 않는다(데모 화면과 같다): 서버가 단위마다 알려 주면(pass) 그대로, 알려 주지 않는 서버면
+     모든 단위를 쓴 녹음에서만 점 · 꺾은선을 그린다 — 어느 단위가 빠졌는지 모르는 채로 그리지 않는다 */
+  const chk=d.check||{}, allOk=fin(chk.n_win)&&fin(chk.n_valid)&&+chk.n_valid===+chk.n_win;
+  const useOf=dist=>Array.isArray(d.pass)&&d.pass.length===dist.length?d.pass:allOk?dist.map(()=>true):null;
+  /* 막대 오른쪽의 꺾은선(이 화면의 5축 칸은 넓고 낮아 둘을 나란히 둔다): 같은 단위들을 시간 순으로, 다섯 축을 한 그림에(데모 화면과
+     같은 그림 — axLineModel · axLineHtml). 쓸 수 없는 단위도 빈 점으로 남긴다. 그릴 단위가 없으면 칸째 빼고 막대가 폭을 다 쓴다 */
+  const A=ANA(), ch=$("lgAxCh"), zl=$("lgAxZl"), zeroTx=zMode?L(fOnly?"axZeroF":"axZero"):"";
+  const lnO={zMode,win:A.win_s,hop:A.hop_s,dur:Math.max(logDur(d)||0,A.win_s),t:i=>i*A.hop_s,zero:zeroTx,live:false,hit:false};
+  const LM=axLineModel(list.map(a=>{ const dist=a.dist||[], use=useOf(dist); return Object.assign({},a,{dots:use?dist.map((x,i)=>({v:fin(x)?+x:null,z:null,pass:!!use[i]})):[]}); }),lnO);
+  setText(zl,zeroTx); zl.style.top=axPct(y0);
+  const g=AX_CTX||(AX_CTX=document.createElement("canvas").getContext("2d")), fam=getComputedStyle(ch).fontFamily;
+  const hasLn=LM.n>0&&LM.nU>=2, gut0=zMode?Math.max(24,Math.ceil(zl.offsetWidth+9)):6;
+  let gut=gut0;
+  if(zMode&&hasLn&&LM.ticks.length){ g.font=`400 11px ${fam}`; gut=Math.max(gut,Math.ceil(Math.max(...LM.ticks.concat(-88).map(t=>g.measureText(axTickTx(t)).width))+9)); }
+  /* 꺾은선을 빼는 때: 이을 단위가 둘이 안 될 때, 그리고 창이 좁거나 낮아 꺾은선이 설 자리가 안 나올 때 — 막대가 폭을 다 쓴다 */
+  el.classList.toggle("nosp",!hasLn); ch.style.setProperty("--axg",gut+"px");
+  if(hasLn&&($("lgAxLnP").getBoundingClientRect().width<LOG_LINE_MIN[0]||ch.getBoundingClientRect().height<LOG_LINE_MIN[1])){ el.classList.add("nosp"); gut=gut0; ch.style.setProperty("--axg",gut+"px"); }
+  const lnOn=!el.classList.contains("nosp");
+  /* 좁은 칸(꺾은선과 나란히 선 막대): 데모 화면과 같은 모양 — 이름 옆 색 표시 대신 이름 아래 색 줄, '밖' 표시는 숫자 아래로 */
+  let cb=$("lgAxK0").getBoundingClientRect(); if(cb.width<2||cb.height<2) return;
+  const narrow=cb.width<AX_NARROW; el.classList.toggle("narrow",narrow); cb=$("lgAxK0").getBoundingClientRect();
+  const CW0=cb.width, SH=cb.height, bw=clamp(CW0*0.3,14,44);
   const nU=Math.max(1,...list.map(a=>(a.dist||[]).length)), small=nU>15, rr=small?2.5:3.5, pg=clamp(0.16*SH/nU,1.5,small?3:4.5);
   const gp=Math.round(rr+7), sh=Math.round((gp+rr)/2), bc=CW0/2-sh, lx=bc+bw/2+gp, minF=3/SH;
   ch.style.setProperty("--axbw",bw.toFixed(1)+"px"); ch.style.setProperty("--axs",sh+"px");
   /* 그림 아래 둘째 줄 '(영어 feature 이름, 단위)' 는 한 줄에: 칸이 좁으면 글자를 줄이고(11 px 까지), 그래도 넘치면 단위를 값 옆으로 옮긴다 */
   const fBase=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fs-min"))||13, fMin=11;
   const fFull=list.map(a=>`(${axFeat(a.key,a)}, ${axUnit(a.key,a)})`), fName=list.map(a=>`(${axFeat(a.key,a)})`);
-  const g=AX_CTX||(AX_CTX=document.createElement("canvas").getContext("2d")), fam=getComputedStyle(ch).fontFamily;
   g.font=`400 ${fBase}px ${fam}`;
-  const wd=ts=>Math.max(...ts.map(t=>g.measureText(axFeatTx(t)).width)), avail=CW0-9, need=wd(fFull), fSplit=need*fMin/fBase>avail;
+  const wd=ts=>Math.max(...ts.map(t=>g.measureText(axFeatTx(t)).width)), avail=CW0-(narrow?5:9), need=wd(fFull), fSplit=need*fMin/fBase>avail;
   ch.style.setProperty("--axff",clamp(Math.floor(fBase*avail/(fSplit?wd(fName):need)*10)/10,fMin,fBase)+"px");
-  /* 쓸 수 없는 10초 단위의 점은 그리지 않는다(데모 화면과 같다): 서버가 단위마다 알려 주면(pass) 그대로, 알려 주지 않는 서버면
-     모든 단위를 쓴 녹음에서만 점을 그린다 — 어느 단위가 빠졌는지 모르는 채로 그리지 않는다 */
-  const chk=d.check||{}, allOk=fin(chk.n_win)&&fin(chk.n_valid)&&+chk.n_valid===+chk.n_win;
   const ps=getComputedStyle(ch.querySelector(".axplot")), padT=parseFloat(ps.paddingTop)||0, padB=parseFloat(ps.paddingBottom)||0;
-  const P=f=>axPct(f), aria=[];
+  const P=f=>axPct(f), aria=[]; let nDot=0;
   list.forEach((a,k)=>{
     const key=a.key, hz=axHasZ(a), c=fin(a.center)?+a.center:null, sp=hz?+a.spread:null;
     const zOf=(val,z)=>fin(z)?+z:hz&&fin(val)?(+val-c)/sp:null;
@@ -266,9 +277,10 @@ function logAxes(){
     if(zMode&&hz&&!fOnly) [0,1].forEach(i=>{ const e=Array.isArray(a.edge)?a.edge[i]:null; if(fin(e)){ eY[i]=Math.round(Y(+e)*SH); h+=`<i class="axedge" style="top:${eY[i]}px"></i>`; } });
     if(!zMode&&c!=null){ eY[1]=Math.round(Y(c)*SH); h+=`<i class="axctr" style="top:${eY[1]}px"></i>`; }
     /* 10초 단위마다의 점: 막대 오른쪽 세로 줄 위, 값의 높이에 하나씩 쌓는다 */
-    const dist=a.dist||[], use=Array.isArray(d.pass)&&d.pass.length===dist.length?d.pass:allOk?dist.map(()=>true):null;
+    const dist=a.dist||[], use=useOf(dist);
     const ys=use?dist.map((x,i)=>use[i]&&fin(x)?Y(+x,null):null).filter(y=>y!=null).map(y=>clamp(y,0,1)*SH):[], py=axPile(ys,pg,rr,SH-rr), ext=rr+5;
     const sy=py.length?[Math.max(0,(Math.min(...py)-ext)/SH),Math.min(1,(Math.max(...py)+ext)/SH)]:null;
+    nDot+=py.length;
     if(sy) h+=`<i class="axrng" style="left:${P(lx/CW0)};top:${P(sy[0])};bottom:${P(1-sy[1])}"></i>`;
     h+=`<span class="axdots">${py.map(y=>`<i class="axdot${small?" s":""}" style="left:${P(lx/CW0)};top:${P(y/SH)}"></i>`).join("")}</span>`;
     /* 막대 */
@@ -298,12 +310,12 @@ function logAxes(){
     const what=key!=="loud"?L("axTip_"+key):axAbs(a)||st==="s0"?L("axTip_loudAbs"):L(fOnly?"axTip_loudF":"axTip_loud");
     const tip=L("axName_"+key)+" — "+what+(ok?"\n"+d.label+": "+axTipV(key,bv,a)+(zMode&&bz!=null?" ("+axZtx(bz)+"σ)":""):"");
     setAttr(col,"title",tip); setAttr($("lgAxN"+k),"title",tip);
-    /* 막대 아래의 꺾은선: 같은 단위들을 시간 순으로(데모 화면과 같은 그림 — axSpark). 쓸 수 없는 단위도 빈 점으로 남긴다 */
-    const sa=Object.assign({},a,{dots:use?dist.map((x,i)=>({v:fin(x)?+x:null,z:null,pass:!!use[i]})):[]}), so={zMode,fOnly,live:false,n:dist.length,w:spW}, es=$("lgAxS"+k);
-    setHtml(es,axSpark(sa,so)); setAttr(es,"title",axSparkTip(sa,so)); if(sa.dots.some(q=>q.v!=null)) nSp++;
     aria.push(L("axName_"+key)+" "+(ok?axFmt(key,bv,a):"–")+(out?" "+L("outTag"):""));
   });
   setAttr(ch,"aria-label",aria.join(", "));
-  const cap=$("lgAxCap"), on=nSp>0&&!el.classList.contains("nosp");
-  setHtml(cap,on?MK.axSpark+`<span>${esc(L("spCap"))}</span>`:""); setAttr(cap,"title",on?L("lgSpTip"):"");
+  const lp=$("lgAxLnP"), lin=lnOn?lp.getBoundingClientRect():null, lnH=lin&&lin.height>=2?axLineHtml(LM,Object.assign({w:lin.width-18,h:lin.height},lnO)):{plot:"",x:""};
+  setHtml(lp,lnH.plot); setHtml($("lgAxLnX"),lnH.x); setAttr(lp,"title",L(zMode?"lnTip":"lnTipM"));
+  /* 머리줄의 표식 하나: 막대 옆의 점 · 꺾은선이 무엇인지(데모 화면의 범례와 같은 항목) — 설명은 마우스를 올리면 */
+  const sp=lnOn&&LM.n>0;
+  setHtml($("lgAxLg"),nDot||sp?`<span title="${esc([nDot?L("lgWdotTip"):"",sp?L("lgSpTip"):""].filter(Boolean).join("\n"))}">${nDot?MK.axStrip:""}${sp?MK.axLines:""}<span>${esc(L("lgWdot"))}</span></span>`:"");
 }
